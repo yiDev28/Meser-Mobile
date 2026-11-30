@@ -10,8 +10,8 @@ export default function App() {
 
   if (!ready) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <img src="/logo-app.png" alt="Meser" className="w-14 h-14 rounded-3xl shadow-elev2" />
+      <div className="min-h-screen flex items-center justify-center bg-canvas">
+        <img src="/logo-app.png" alt="Meser" className="w-14 h-14 rounded-2xl shadow-elevated" />
       </div>
     );
   }

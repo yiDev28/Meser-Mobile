@@ -3,9 +3,11 @@ import { createRoot } from "react-dom/client";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { Capacitor } from "@capacitor/core";
 import { Keyboard } from "@capacitor/keyboard";
+import "@fontsource-variable/inter";
 import "./index.css";
 import App from "./App.tsx";
 import { AuthProvider } from "./context/AuthContext.tsx";
+import { ThemeProvider } from "./context/ThemeContext.tsx";
 import { Insets } from "./plugins/insets.ts";
 
 async function readInsets(): Promise<{ top: number; bottom: number } | null> {
@@ -124,8 +126,10 @@ void applySafeArea();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <AuthProvider>
-      <App />
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </ThemeProvider>
   </StrictMode>
 );

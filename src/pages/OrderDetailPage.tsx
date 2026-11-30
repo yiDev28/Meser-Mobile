@@ -1,20 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import type { OrderDTO } from "../lib/types";
 import { ApiError } from "../lib/api";
 import { imageCandidates } from "../lib/images";
-import { Button, Chip, ProductThumb, Spinner, formatMoney, formatTime } from "../components/ui";
+import { Button, ProductThumb, Spinner, formatMoney, formatTime, orderTypeColor } from "../components/ui";
 import { Sheet, StatusChip } from "../components/kit";
-import { CheckCircleIcon, NotesIcon } from "../components/icons";
-
-const STATUS_COLORS: Record<string, string> = {
-  PENDING: "#f59e0b",
-  PREPARATION: "#fb7318",
-  READY: "#f9cb43",
-  DELIVERED: "#16a34a",
-  CANCELED: "#dc2626",
-  INVOICED: "#6b7280",
-};
+import { CheckCircleIcon, NotesIcon, OrderTypeIcon } from "../components/icons";
 
 export default function OrderDetailPage({
   orderId,
@@ -30,6 +22,7 @@ export default function OrderDetailPage({
   refreshSignal?: { orderId: string; nonce: number } | null;
 }) {
   const { api, navigate, notify } = useAuth();
+  const { resolvedTheme } = useTheme();
   const [order, setOrder] = useState<OrderDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -73,7 +66,6 @@ export default function OrderDetailPage({
     if (!refreshSignal || refreshSignal.orderId !== orderId) return;
     void loadOrder(true);
   }, [refreshSignal, orderId, loadOrder]);
-
 
   useEffect(() => {
     let mounted = true;
@@ -143,7 +135,7 @@ export default function OrderDetailPage({
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center bg-canvas">
         <Spinner className="w-8 h-8" />
       </div>
     );
@@ -151,14 +143,11 @@ export default function OrderDetailPage({
 
   if (error || !order) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-6">
-        <p className="text-danger text-center mb-4">{error || "Orden no encontrada"}</p>
-        <button
-          onClick={() => navigate({ name: "orders" })}
-          className="px-4 py-2 rounded-xl bg-surface border border-neutral-light text-neutral-dark font-semibold"
-        >
+      <div className="min-h-screen flex flex-col items-center justify-center px-6 bg-canvas">
+        <p className="text-err font-semibold text-center mb-4">{error || "Orden no encontrada"}</p>
+        <Button variant="secondary" onClick={() => navigate({ name: "orders" })}>
           Volver
-        </button>
+        </Button>
       </div>
     );
   }
@@ -169,136 +158,157 @@ export default function OrderDetailPage({
     (s, it) => s + Number(it.menuItem?.price ?? 0) * Number(it.quantity ?? 0),
     0
   );
-  const typeColor = order.type?.colorLabel || "#fb7318";
+  const totalQty = order.items.reduce((s, it) => s + Number(it.quantity ?? 0), 0);
+  const typeColor = orderTypeColor(
+    order.type?.paramType,
+    resolvedTheme === "dark",
+    order.type?.colorLabel
+  );
 
   return (
-    <div className="min-h-screen flex flex-col animate-fade pb-32 topbar-offset">
+    <div className="min-h-screen flex flex-col animate-fade pb-32 bg-canvas topbar-offset">
       <main className="app-width flex-1 px-4 py-4 space-y-4">
-        <div className="app-surface overflow-hidden shadow-elev2">
-          <div className="h-2 w-full" style={{ backgroundColor: typeColor }} />
-          <div className="p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[11px] font-black uppercase tracking-wider text-neutral-gray">Orden</p>
-                <p className="text-3xl font-black text-primary tabular-nums leading-none mt-0.5">
-                  #{order.localNumber}
-                </p>
-                <div className="mt-2">
-                  <Chip color={typeColor} size="sm">
-                    {order.type?.name || "—"}
-                  </Chip>
-                </div>
-              </div>
-              <div className="flex flex-col items-end gap-1.5 shrink-0">
-                <StatusChip status={order.orderStatus} />
-                <span className="text-[11px] text-neutral-gray">{formatTime(order.createdAt)}</span>
-              </div>
-            </div>
+        <div className="m-card-elevated border border-divider p-4">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-wider">
+            <span
+              className="inline-flex items-center gap-1.5 min-w-0 truncate"
+              style={{ color: typeColor }}
+            >
+              <OrderTypeIcon
+                type={order.type?.paramType ?? ""}
+                className="w-4 h-4 shrink-0"
+              />
+              <span className="truncate">{order.type?.name || "Pedido"}</span>
+            </span>
+            <span className="text-ink-muted font-semibold tabular-nums shrink-0">
+              {formatTime(order.createdAt)}
+            </span>
+          </div>
 
-            <div className="mt-4 pt-3 border-t border-neutral-light space-y-2">
-              {order.table && (
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-neutral-gray">Mesa</span>
-                  <span className="font-semibold text-neutral-dark">
-                    {order.table.name.toLowerCase().startsWith("mesa") ? order.table.name : `Mesa ${order.table.name}`}
-                  </span>
-                </div>
-              )}
-              {customerName && (
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-neutral-gray">Cliente</span>
-                  <span className="font-semibold text-neutral-dark text-right">{customerName}</span>
-                </div>
-              )}
-              {guest?.address && (
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-neutral-gray shrink-0">Dirección</span>
-                  <span className="text-sm text-neutral-dark text-right">{guest.address}</span>
-                </div>
-              )}
-              {guest?.phone && (
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-neutral-gray">Teléfono</span>
-                  <span className="text-sm text-neutral-dark tabular-nums">{guest.phone}</span>
-                </div>
-              )}
-            </div>
+          <div className="flex items-center justify-between gap-3 mt-2">
+            <p className="text-2xl font-black text-ink tabular-nums leading-none">
+              Orden #{order.localNumber}
+            </p>
+            <StatusChip status={order.orderStatus} />
+          </div>
+
+          <div className="mt-3.5 pt-3 border-t border-dashed border-divider space-y-2">
+            {order.table && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm text-ink-secondary">Mesa</span>
+                <span className="font-bold text-ink">
+                  {order.table.name.toLowerCase().startsWith("mesa")
+                    ? order.table.name
+                    : `Mesa ${order.table.name}`}
+                </span>
+              </div>
+            )}
+            {customerName && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm text-ink-secondary">Cliente</span>
+                <span className="font-bold text-ink text-right">{customerName}</span>
+              </div>
+            )}
+            {guest?.address && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm text-ink-secondary shrink-0">Dirección</span>
+                <span className="text-sm text-ink text-right">{guest.address}</span>
+              </div>
+            )}
+            {guest?.phone && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm text-ink-secondary">Teléfono</span>
+                <span className="text-sm font-semibold text-ink tabular-nums">{guest.phone}</span>
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="app-surface p-4 shadow-elev1">
-          <h2 className="font-bold text-neutral-dark mb-3">Productos</h2>
-          <div className="divide-y divide-neutral-light">
+        <div className="m-card p-4">
+          <h2 className="font-extrabold text-ink mb-3">Productos</h2>
+          <div className="divide-y divide-divider">
             {order.items.map((item) => (
-              <div key={item.id} className="py-2.5 flex items-center gap-3">
+              <div key={item.id} className="py-3 flex items-center gap-3">
                 <ProductThumb
                   src={imageCandidates(api?.base ?? "", item.menuItem?.product ?? {})}
                   alt={item.menuItem?.product?.name ?? ""}
                 />
                 <div className="flex-1 min-w-0">
-                  <p className="font-medium text-neutral-dark">{item.menuItem?.product?.name}</p>
-                  <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                    {item.itemStatus && (
-                      <Chip color={STATUS_COLORS[item.itemStatus.paramStatus] || "#6b7280"}>
-                        {item.itemStatus.name}
-                      </Chip>
-                    )}
+                  <p className="font-semibold text-ink leading-snug">
+                    {item.menuItem?.product?.name}
+                  </p>
+                  <div className="flex items-center gap-2 mt-1 flex-wrap">
+                    {item.itemStatus && <StatusChip status={item.itemStatus} />}
                     {item.menuItem?.price && (
-                      <span className="text-xs text-neutral-gray tabular-nums">
+                      <span className="text-xs text-ink-muted tabular-nums">
                         {formatMoney(item.menuItem.price)} c/u
                       </span>
                     )}
                   </div>
                   {item.notes && (
-                    <p className="text-xs text-neutral-gray mt-1 flex items-center gap-1">
-                      <NotesIcon className="w-4 h-4" /> {item.notes}
+                    <p className="text-xs text-ink-secondary mt-1.5 flex items-center gap-1">
+                      <NotesIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{item.notes}</span>
                     </p>
                   )}
                 </div>
                 <div className="flex flex-col items-end gap-0.5 shrink-0">
                   {item.menuItem?.price && (
-                    <span className="font-black text-primary tabular-nums">
+                    <span className="font-extrabold text-ink tabular-nums">
                       {formatMoney(Number(item.menuItem.price) * Number(item.quantity ?? 0))}
                     </span>
                   )}
-                  <span className="text-xs text-neutral-gray tabular-nums">x{item.quantity}</span>
+                  <span className="text-xs font-bold text-ink-muted tabular-nums">
+                    x{item.quantity}
+                  </span>
                 </div>
               </div>
             ))}
           </div>
+
           {order.metadataOrder?.[0]?.notesOrder && (
-            <p className="text-xs text-neutral-gray mt-3 bg-background rounded-xl px-3 py-2 flex items-start gap-1">
-              <NotesIcon className="w-4 h-4 shrink-0 mt-0.5" /> Nota de la orden: {order.metadataOrder[0].notesOrder}
+            <p className="text-xs text-ink-secondary mt-3 bg-surface-subtle rounded-[10px] px-3 py-2.5 flex items-start gap-1.5">
+              <NotesIcon className="w-4 h-4 shrink-0 mt-0.5 text-ink-muted" />
+              <span>Nota de la orden: {order.metadataOrder[0].notesOrder}</span>
             </p>
           )}
-          <div className="mt-4 pt-3 border-t border-neutral-light flex items-center justify-between">
-            <span className="text-sm text-neutral-gray">Productos de la orden</span>
-            <span className="font-bold text-neutral-dark">
-              {order.items.reduce((s, it) => s + Number(it.quantity ?? 0), 0)}
-            </span>
+
+          <div className="mt-4 pt-3 border-t border-divider flex items-center justify-between">
+            <span className="text-sm text-ink-secondary">Productos de la orden</span>
+            <span className="font-bold text-ink tabular-nums">{totalQty}</span>
           </div>
-          <div className="mt-3 pt-3 border-t border-neutral-light flex items-center justify-between">
-            <span className="font-bold text-neutral-dark">Total</span>
-            <span className="text-xl font-black text-primary tabular-nums">{formatMoney(itemTotal)}</span>
+          <div className="mt-3 pt-3 border-t border-divider flex items-center justify-between">
+            <span className="font-extrabold text-ink">Total</span>
+            <span className="text-xl font-black text-brand tabular-nums">
+              {formatMoney(itemTotal)}
+            </span>
           </div>
         </div>
 
         {order.orderStatus?.paramStatus === "READY" && (
-          <div className="app-surface p-4 shadow-elev1">
-            <p className="font-bold text-neutral-dark">Orden lista para entregar</p>
-            <p className="text-xs text-neutral-gray mt-0.5 mb-3">
-              Confirmar la entrega para pasar al siguiente estado.
+          <div className="m-card p-4">
+            <p className="font-extrabold text-ink">Orden lista para entregar</p>
+            <p className="text-xs text-ink-secondary mt-0.5 mb-3.5">
+              Confirma la entrega en mesa para avanzar el estado del pedido.
             </p>
             <Button
               full
-              variant="secondary"
+              size="lg"
+              variant="primary"
               disabled={advancing}
               onClick={() => setShowConfirm(true)}
             >
-              {advancing ? <Spinner /> : <><CheckCircleIcon className="w-5 h-5" /> Marcar como entregado</>}
+              {advancing ? (
+                <Spinner onDark />
+              ) : (
+                <>
+                  <CheckCircleIcon className="w-5 h-5" />
+                  Marcar como entregado
+                </>
+              )}
             </Button>
             {offline && (
-              <p className="text-xs text-warn mt-2">
+              <p className="text-xs font-semibold text-warn mt-2.5">
                 Necesitas conexión con el servidor para marcar la orden como entregada.
               </p>
             )}
@@ -308,16 +318,21 @@ export default function OrderDetailPage({
 
       {showConfirm && (
         <Sheet open onClose={() => setShowConfirm(false)}>
-          <p className="text-lg font-bold text-neutral-dark mb-2">¿Marcar como entregada?</p>
-          <p className="text-sm text-neutral-gray mb-6">
-            La orden #{order?.localNumber} pasará al siguiente estado.
+          <p className="text-lg font-extrabold text-ink mb-2">¿Marcar como entregada?</p>
+          <p className="text-sm text-ink-secondary mb-6">
+            La orden <span className="font-bold text-ink tabular-nums">#{order?.localNumber}</span> pasará al siguiente estado.
           </p>
           <div className="flex gap-3">
-            <Button full variant="ghost" onClick={() => setShowConfirm(false)}>
+            <Button full variant="secondary" onClick={() => setShowConfirm(false)}>
               Cancelar
             </Button>
-            <Button full variant="secondary" disabled={advancing} onClick={() => void handleAdvance()}>
-              {advancing ? <Spinner /> : "Sí, entregar"}
+            <Button
+              full
+              variant="primary"
+              disabled={advancing}
+              onClick={() => void handleAdvance()}
+            >
+              {advancing ? <Spinner onDark /> : "Sí, entregar"}
             </Button>
           </div>
         </Sheet>

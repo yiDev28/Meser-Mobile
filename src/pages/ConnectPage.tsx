@@ -15,7 +15,7 @@ import {
 } from "../components/icons";
 import { useAuth } from "../context/AuthContext";
 import { Button, Input, Spinner, Toast } from "../components/ui";
-import { StatusBar, Style } from "@capacitor/status-bar";
+import { ThemeIconButton } from "../components/kit";
 
 export default function ConnectPage() {
   const { connect } = useAuth();
@@ -31,12 +31,10 @@ export default function ConnectPage() {
   const [manualOpen, setManualOpen] = useState(false);
   const closeScanRef = useRef<() => Promise<void>>(async () => undefined);
   const discoverCtrlRef = useRef<AbortController | null>(null);
+
   async function stopAndClose(): Promise<void> {
     await closeScanRef.current();
   }
-  useEffect(() => {
-    void StatusBar.setStyle({ style: Style.Light });
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -45,6 +43,7 @@ export default function ConnectPage() {
       discoverCtrlRef.current?.abort();
     };
   }, []);
+
   function tryConnect(hostV: string, portV: string): ApiClient {
     if (!hostV.trim()) throw new ApiError("Ingresa la IP del computador con el sistema.");
     const parsedPort = Number(portV);
@@ -53,6 +52,7 @@ export default function ConnectPage() {
     }
     return new ApiClient(`http://${hostV.trim()}:${parsedPort}/api`);
   }
+
   async function handleValidateAndConnect(): Promise<void> {
     if (!nit.trim()) {
       setError("Ingresa el NIT del cliente.");
@@ -81,6 +81,7 @@ export default function ConnectPage() {
       setBusy(false);
     }
   }
+
   async function handleDiscover(): Promise<void> {
     setError("");
     setFound(null);
@@ -109,6 +110,7 @@ export default function ConnectPage() {
       discoverCtrlRef.current = null;
     }
   }
+
   async function handleConnectFound(s: DiscoveredServer): Promise<void> {
     setBusy(true);
     setError("");
@@ -125,6 +127,7 @@ export default function ConnectPage() {
       setBusy(false);
     }
   }
+
   async function handleScan(): Promise<void> {
     setError("");
     setScanning(true);
@@ -186,134 +189,190 @@ export default function ConnectPage() {
       setError(e instanceof ApiError ? e.message : "No se pudo iniciar el escáner.");
     }
   }
+
   return (
-    <div className="h-dvh flex flex-col overflow-hidden animate-fade bg-background">
-      <div className="hero-gradient safe-top shrink-0 px-6 pb-10 pt-6">
-        <div className="flex items-center gap-3">
-          <img src="/logo-marca.png" alt="Meser" className="w-14 h-14 shrink-0 rounded-3xl bg-white shadow-elev2" />
-          <div className="min-w-0">
-            <h1 className="text-white text-3xl font-black leading-tight drop-shadow-sm">Conecta con Meser</h1>
-            <p className="text-white/75 text-xs mt-0.5">Sistema Meser</p>
-          </div>
-        </div>
-        <p className="text-white/90 text-sm mt-4">
-          Elige una opción para conectar este dispositivo al sistema del establecimiento.
-        </p>
-      </div>
-      <div className="bg-surface rounded-t-[28px] -mt-6 flex-1 min-h-0 overflow-y-auto px-4 pt-6 pb-[min(max(var(--safe-bottom),32px),44px)] shadow-elev3">
-        <div className="app-surface p-4 space-y-3 animate-slide-up shadow-elev1">
-          <div className="flex items-center gap-2">
-            <span className="w-6 h-6 rounded-full gradient-brand text-white text-xs font-bold flex items-center justify-center">1</span>
-            <span className="text-sm font-semibold text-neutral-dark">Buscar en la red</span>
-          </div>
-          <p className="text-xs text-neutral-gray">
-            Detecta automáticamente el sistema en esta red sin escribir nada (búsqueda en el puerto 3457).
-          </p>
-          {!found && (
-            <Button full variant="outline" onClick={() => void handleDiscover()} disabled={busy || scanning || discovering}>
-              {discovering ? <Spinner /> : <SearchIcon className="w-5 h-5" />}
-              Buscar servidor en la red
-            </Button>
-          )}
-          {discovering && (
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs text-neutral-gray">
-                <span>Buscando…</span>
-                <span>{progress ? `${progress.scanned}/${progress.total} revisados` : ""}</span>
+    <div className="h-dvh flex flex-col overflow-hidden animate-fade bg-canvas">
+      <div className="m-brand-gradient safe-top shrink-0 px-6 pb-10 pt-5">
+        <div className="app-width">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src="/logo-marca.png"
+                alt="Meser"
+                className="w-12 h-12 shrink-0 rounded-2xl bg-white shadow-xs"
+              />
+              <div className="min-w-0">
+                <h1 className="text-white text-2xl font-black leading-tight tracking-[-0.02em]">
+                  Conecta con Meser
+                </h1>
+                <p className="text-white/85 text-xs mt-0.5">Red local del establecimiento</p>
               </div>
-              <button
-                type="button"
-                onClick={() => discoverCtrlRef.current?.abort()}
-                className="text-xs text-primary underline self-start"
+            </div>
+            <ThemeIconButton onDark />
+          </div>
+          <p className="text-white/85 text-sm mt-4 leading-relaxed">
+            Elige una opción para conectar este dispositivo al sistema POS de tu restaurante.
+          </p>
+        </div>
+      </div>
+
+      <div className="bg-canvas rounded-t-2xl -mt-5 flex-1 min-h-0 overflow-y-auto px-4 pt-5 pb-[min(max(var(--safe-bottom),32px),44px)]">
+        <div className="app-width space-y-3">
+          <section className="m-card p-4 space-y-3 animate-slide-up">
+            <div className="flex items-center gap-3">
+              <span className="w-9 h-9 rounded-[10px] bg-surface-subtle text-ink flex items-center justify-center shrink-0">
+                <SearchIcon className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-sm font-extrabold text-ink">Buscar en la red</h2>
+                <p className="text-xs text-ink-secondary">
+                  Detecta automáticamente el POS en el puerto <span className="tabular-nums font-semibold">3457</span>.
+                </p>
+              </div>
+            </div>
+
+            {!found && (
+              <Button
+                full
+                size="lg"
+                variant="primary"
+                onClick={() => void handleDiscover()}
+                disabled={busy || scanning || discovering}
               >
-                Cancelar búsqueda
-              </button>
-            </div>
-          )}
-          {found && (
-            <div className="rounded-xl border border-success/30 bg-success/5 p-3 space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
-                <span className="text-sm font-semibold text-neutral-dark">
-                  {found.clientName || "Servidor Meser"}
-                </span>
+                {discovering ? <Spinner onDark /> : <SearchIcon className="w-5 h-5" />}
+                Buscar servidor en la red
+              </Button>
+            )}
+
+            {discovering && (
+              <div className="space-y-2 pt-1">
+                <div className="flex justify-between text-xs text-ink-secondary">
+                  <span>Buscando…</span>
+                  <span className="tabular-nums font-semibold">
+                    {progress ? `${progress.scanned}/${progress.total} revisados` : ""}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => discoverCtrlRef.current?.abort()}
+                  className="text-xs font-bold text-brand underline underline-offset-4 self-start"
+                >
+                  Cancelar búsqueda
+                </button>
               </div>
-              <p className="text-xs text-neutral-gray">
-                {found.host}:{found.port}
-              </p>
-              <Button full variant="secondary" onClick={() => void handleConnectFound(found)} disabled={busy}>
-                {busy ? <Spinner /> : <LinkIcon className="w-5 h-5" />}
-                Conectar
-              </Button>
+            )}
+
+            {found && (
+              <div className="rounded-[12px] bg-surface-subtle p-3.5 space-y-3">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-ok animate-pulse shrink-0" />
+                  <span className="text-sm font-bold text-ink break-words">
+                    {found.clientName || "Servidor Meser"}
+                  </span>
+                </div>
+                <p className="text-xs text-ink-secondary tabular-nums">
+                  {found.host}:{found.port}
+                </p>
+                <Button
+                  full
+                  size="lg"
+                  variant="primary"
+                  onClick={() => void handleConnectFound(found)}
+                  disabled={busy}
+                >
+                  {busy ? <Spinner onDark /> : <LinkIcon className="w-5 h-5" />}
+                  Conectar
+                </Button>
+              </div>
+            )}
+          </section>
+
+          <section className="m-card p-4 space-y-3 animate-slide-up">
+            <div className="flex items-center gap-3">
+              <span className="w-9 h-9 rounded-[10px] bg-surface-subtle text-ink flex items-center justify-center shrink-0">
+                <QrCodeScannerIcon className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-sm font-extrabold text-ink">Escanear código QR</h2>
+                <p className="text-xs text-ink-secondary">
+                  En el computador abre Configuración → &quot;Conectar dispositivo&quot;.
+                </p>
+              </div>
             </div>
-          )}
-        </div>
-        <div className="app-surface p-4 mt-3 space-y-3 animate-slide-up shadow-elev1">
-          <div className="flex items-center gap-2">
-            <span className="w-6 h-6 rounded-full gradient-brand text-white text-xs font-bold flex items-center justify-center">2</span>
-            <span className="text-sm font-semibold text-neutral-dark">Escanea el QR</span>
-          </div>
-          <p className="text-xs text-neutral-gray">
-            En el computador abre Configuración → "Conectar dispositivo" y escanea el código QR.
-          </p>
-          <Button full variant="outline" onClick={handleScan} disabled={busy || scanning}>
-            {scanning ? <Spinner /> : <QrCodeScannerIcon className="w-5 h-5" />}
-            Escanear QR
-          </Button>
-        </div>
-        <div className="app-surface p-4 mt-3 space-y-3 animate-slide-up shadow-elev1">
-          <button
-            type="button"
-            onClick={() => setManualOpen((v) => !v)}
-            className="w-full flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-neutral-300 text-neutral-dark text-xs font-bold flex items-center justify-center">3</span>
-              <span className="text-sm font-semibold text-neutral-dark">Ingreso manual</span>
-            </div>
-            <span className={`text-xs text-neutral-gray transition-transform ${manualOpen ? "rotate-180" : ""}`}>
-              <ChevronDownIcon className="w-5 h-5" />
-            </span>
-          </button>
-          {manualOpen && (
-            <div className="space-y-4">
-              <Input
-                label="Dirección IP del computador"
-                placeholder="192.168.1.10"
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                autoCapitalize="none"
-              />
-              <Input
-                label="Puerto"
-                placeholder="3457"
-                value={port}
-                onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))}
-                inputMode="numeric"
-              />
-              <Input
-                label="NIT del establecimiento"
-                placeholder="900123456"
-                value={nit}
-                onChange={(e) => setNit(e.target.value.replace(/\D/g, ""))}
-                inputMode="numeric"
-              />
-              <Button full variant="secondary" onClick={handleValidateAndConnect} disabled={busy || scanning}>
-                {busy ? <Spinner /> : <CheckCircleIcon className="w-5 h-5" />}
-                Validar y conectar
-              </Button>
-            </div>
-          )}
+            <Button full variant="neutral" onClick={handleScan} disabled={busy || scanning}>
+              {scanning ? <Spinner onDark /> : <QrCodeScannerIcon className="w-5 h-5" />}
+              Escanear QR
+            </Button>
+          </section>
+
+          <section className="m-card p-4 space-y-3 animate-slide-up">
+            <button
+              type="button"
+              onClick={() => setManualOpen((v) => !v)}
+              className="w-full flex items-center justify-between min-h-[40px]"
+            >
+              <div className="flex items-center gap-3">
+                <span className="w-9 h-9 rounded-[10px] bg-surface-subtle text-ink flex items-center justify-center shrink-0">
+                  <LinkIcon className="w-5 h-5" />
+                </span>
+                <span className="text-sm font-extrabold text-ink">Ingreso manual</span>
+              </div>
+              <span
+                className={`text-ink-muted transition-transform duration-150 ${
+                  manualOpen ? "rotate-180" : ""
+                }`}
+              >
+                <ChevronDownIcon className="w-5 h-5" />
+              </span>
+            </button>
+            {manualOpen && (
+              <div className="space-y-3.5 pt-2 border-t border-divider">
+                <Input
+                  label="Dirección IP del computador"
+                  placeholder="192.168.1.10"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  autoCapitalize="none"
+                />
+                <Input
+                  label="Puerto"
+                  placeholder="3457"
+                  value={port}
+                  onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))}
+                  inputMode="numeric"
+                />
+                <Input
+                  label="NIT del establecimiento"
+                  placeholder="900123456"
+                  value={nit}
+                  onChange={(e) => setNit(e.target.value.replace(/\D/g, ""))}
+                  inputMode="numeric"
+                />
+                <Button
+                  full
+                  size="lg"
+                  variant="primary"
+                  onClick={handleValidateAndConnect}
+                  disabled={busy || scanning}
+                >
+                  {busy ? <Spinner onDark /> : <CheckCircleIcon className="w-5 h-5" />}
+                  Validar y conectar
+                </Button>
+              </div>
+            )}
+          </section>
         </div>
       </div>
+
       {error && <Toast type="error" message={error} onDismiss={() => setError("")} />}
+
       {scanning &&
         createPortal(
           <div className="fixed inset-0 z-50" id="scan-frame">
             <button
               onClick={() => void stopAndClose()}
               style={{ top: "calc(var(--safe-top) + 2rem)" }}
-              className="absolute right-5 z-20 w-11 h-11 rounded-full bg-white/90 text-neutral-dark flex items-center justify-center shadow-lg active:scale-95"
+              className="absolute right-5 z-20 w-11 h-11 rounded-[12px] bg-black/65 text-white flex items-center justify-center active:scale-95"
               aria-label="Cancelar escaneo"
             >
               <CloseIcon className="w-6 h-6" />
@@ -321,16 +380,16 @@ export default function ConnectPage() {
             <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
               <div
                 className="relative w-[19rem] h-[19rem] rounded-2xl"
-                style={{ boxShadow: "0 0 0 9999px rgba(0,0,0,0.55)" }}
+                style={{ boxShadow: "0 0 0 9999px rgba(0,0,0,0.6)" }}
               >
-                <span className="absolute top-0 left-0 w-10 h-10 border-t-4 border-l-4 border-green-400 rounded-tl-2xl" />
-                <span className="absolute top-0 right-0 w-10 h-10 border-t-4 border-r-4 border-green-400 rounded-tr-2xl" />
-                <span className="absolute bottom-0 left-0 w-10 h-10 border-b-4 border-l-4 border-green-400 rounded-bl-2xl" />
-                <span className="absolute bottom-0 right-0 w-10 h-10 border-b-4 border-r-4 border-green-400 rounded-br-2xl" />
-                <span className="absolute left-4 right-4 top-1/2 h-0.5 bg-green-400 opacity-80 animate-scan-line" />
+                <span className="absolute top-0 left-0 w-10 h-10 border-t-4 border-l-4 border-ok rounded-tl-2xl" />
+                <span className="absolute top-0 right-0 w-10 h-10 border-t-4 border-r-4 border-ok rounded-tr-2xl" />
+                <span className="absolute bottom-0 left-0 w-10 h-10 border-b-4 border-l-4 border-ok rounded-bl-2xl" />
+                <span className="absolute bottom-0 right-0 w-10 h-10 border-b-4 border-r-4 border-ok rounded-br-2xl" />
+                <span className="absolute left-4 right-4 top-1/2 h-0.5 bg-ok opacity-85 animate-scan-line" />
               </div>
             </div>
-            <p className="absolute left-0 right-0 bottom-16 text-center text-white font-semibold drop-shadow px-8">
+            <p className="absolute left-0 right-0 bottom-16 text-center text-white font-semibold px-8">
               Apunta al QR en el computador (Configuración → Conectar dispositivo)
             </p>
           </div>,

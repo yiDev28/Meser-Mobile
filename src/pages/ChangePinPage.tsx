@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
 import { Button, Input, Spinner } from "../components/ui";
+import { ThemeIconButton } from "../components/kit";
+import { LockIcon } from "../components/icons";
 import { ApiError } from "../lib/api";
-import { StatusBar, Style } from "@capacitor/status-bar";
 
 export default function ChangePinPage() {
   const { session, doChangePin, logout } = useAuth();
@@ -10,10 +11,6 @@ export default function ChangePinPage() {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    void StatusBar.setStyle({ style: Style.Light });
-  }, []);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -35,60 +32,74 @@ export default function ChangePinPage() {
       setBusy(false);
     }
   }
+
   return (
-    <div className="h-dvh flex flex-col overflow-y-auto animate-fade bg-background">
-      <div className="hero-gradient safe-top shrink-0 min-h-[15rem] px-6 pb-10 pt-6 flex flex-col justify-end">
-        <span className="self-start inline-flex items-center rounded-full bg-white/20 text-white text-xs font-bold px-3.5 py-1.5 mb-4 backdrop-blur">
-          Primer paso
-        </span>
-        <div className="flex items-center gap-3">
-          <div className="w-14 h-14 shrink-0 rounded-3xl bg-white text-primary flex items-center justify-center text-2xl font-black shadow-elev2">
-            PIN
+    <div className="h-dvh flex flex-col overflow-y-auto animate-fade bg-canvas">
+      <div className="m-brand-gradient safe-top shrink-0 px-6 pb-10 pt-5 flex flex-col justify-between min-h-[13.5rem]">
+        <div className="app-width flex flex-col flex-1 justify-between">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 shrink-0 rounded-2xl bg-white/15 text-white flex items-center justify-center">
+                <LockIcon className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-white text-2xl font-black leading-tight tracking-[-0.02em]">
+                  Configura tu PIN
+                </h1>
+                <p className="text-white/85 text-xs mt-0.5 truncate">
+                  {session?.name || session?.username}
+                </p>
+              </div>
+            </div>
+            <ThemeIconButton onDark />
           </div>
-          <div className="min-w-0">
-            <h1 className="text-white text-3xl font-black leading-tight drop-shadow-sm">Configura tu PIN</h1>
-            <p className="text-white/75 text-xs mt-0.5">
-              {session?.name || session?.username}
-            </p>
-          </div>
+          <p className="text-white/85 text-sm mt-5 leading-relaxed">
+            Elige un PIN personal de 4 a 8 dígitos para iniciar sesión rápido en tu turno.
+          </p>
         </div>
-        <p className="text-white/90 text-sm mt-4">
-          Creaste tu cuenta por primera vez. Elige un PIN de 4 a 8 dígitos para entrar rápido cada día.
-        </p>
       </div>
-      <div className="bg-surface rounded-t-[28px] -mt-6 shrink-0 px-6 pt-6 pb-6 shadow-elev3 space-y-4" style={{ paddingBottom: "min(max(var(--safe-bottom), 24px), 40px)" }}>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <Input
-            label="Nuevo PIN (4 a 8 dígitos)"
-            type="password"
-            inputMode="numeric"
-            placeholder="••••"
-            value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-          />
-          <Input
-            label="Confirmar PIN"
-            type="password"
-            inputMode="numeric"
-            placeholder="••••"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ""))}
-          />
-          {error && (
-            <div className="bg-danger-container/40 text-danger text-sm px-4 py-3 rounded-2xl">{error}</div>
-          )}
-          <Button full type="submit" disabled={busy}>
-            {busy ? <Spinner /> : "Guardar PIN"}
-          </Button>
-        </form>
-        <div className="border-t border-outline/70 pt-3">
-          <button
-            type="button"
-            onClick={logout}
-            className="w-full text-center text-sm text-neutral-gray hover:text-primary transition-colors"
-          >
-            Cancelar y cerrar sesión
-          </button>
+
+      <div
+        className="bg-canvas rounded-t-2xl -mt-5 flex-1 px-4 pt-5 pb-6 flex flex-col"
+        style={{ paddingBottom: "min(max(var(--safe-bottom), 24px), 40px)" }}
+      >
+        <div className="app-width space-y-4">
+          <form onSubmit={handleSubmit} className="m-card p-5 space-y-4">
+            <Input
+              label="Nuevo PIN (4 a 8 dígitos)"
+              type="password"
+              inputMode="numeric"
+              placeholder="••••"
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+            />
+            <Input
+              label="Confirmar PIN"
+              type="password"
+              inputMode="numeric"
+              placeholder="••••"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ""))}
+            />
+            {error && (
+              <div className="bg-[#b91c1c] text-white text-xs font-semibold px-3.5 py-2.5 rounded-[10px]">
+                {error}
+              </div>
+            )}
+            <Button full size="lg" variant="primary" type="submit" disabled={busy}>
+              {busy ? <Spinner onDark /> : "Guardar PIN"}
+            </Button>
+          </form>
+
+          <div className="border-t border-divider pt-3">
+            <button
+              type="button"
+              onClick={logout}
+              className="w-full min-h-[44px] text-center text-sm font-semibold text-ink-secondary hover:text-brand transition-colors duration-150"
+            >
+              Cancelar y cerrar sesión
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -1,13 +1,37 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import type { OrderDTO } from "../lib/types";
 import { ApiError } from "../lib/api";
-import { getCachedOrders, getPendingOrders, removePendingOrder, saveCachedTables, saveOrders, updatePendingOrderError, updatePendingOrderTable, type PendingOrder } from "../lib/cache";
+import {
+  getCachedOrders,
+  getPendingOrders,
+  removePendingOrder,
+  saveCachedTables,
+  saveOrders,
+  updatePendingOrderError,
+  updatePendingOrderTable,
+  type PendingOrder,
+} from "../lib/cache";
 import { notifyOrderReady, requestNotificationPermissions, startOrderListener } from "../lib/notify";
-import { BottomNav, ServerStatus, Sheet, TopBar, type PrimaryAction } from "./kit";
+import { BottomNav, ServerStatus, Sheet, ThemeSwitcher, TopBar, type PrimaryAction } from "./kit";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { registerPlugin } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
+import { Button } from "./ui";
+import {
+  ArrowBackIcon,
+  CloseIcon,
+  ListIcon,
+  LogoutIcon,
+  MoonIcon,
+  PersonIcon,
+  RefreshIcon,
+  SunIcon,
+} from "./icons";
+import HomePage from "../pages/HomePage";
+import NewOrderPage from "../pages/NewOrderPage";
+import OrderDetailPage from "../pages/OrderDetailPage";
 
 interface NotificationTapPlugin {
   consume(): Promise<void>;
@@ -18,11 +42,6 @@ interface NotificationTapPlugin {
 }
 
 const NotificationTap = registerPlugin<NotificationTapPlugin>("NotificationTap");
-import { Button } from "./ui";
-import { ArrowBackIcon, CloseIcon, ListIcon, LogoutIcon, PersonIcon, RefreshIcon } from "./icons";
-import HomePage from "../pages/HomePage";
-import NewOrderPage from "../pages/NewOrderPage";
-import OrderDetailPage from "../pages/OrderDetailPage";
 
 export interface HeaderInfo {
   title: ReactNode;
@@ -31,6 +50,7 @@ export interface HeaderInfo {
 
 export default function AppShell() {
   const { screen, navigate, session, connection, api, logout } = useAuth();
+  const { resolvedTheme, setTheme } = useTheme();
 
   const [orders, setOrders] = useState<OrderDTO[]>([]);
   const [pending, setPending] = useState<PendingOrder[]>([]);
@@ -42,6 +62,7 @@ export default function AppShell() {
   const [primary, setPrimary] = useState<PrimaryAction | null>(null);
   const [detailSignal, setDetailSignal] = useState<{ orderId: string; nonce: number } | null>(null);
   const [catalogSignal, setCatalogSignal] = useState<{ kind: "tables" | "full"; nonce: number } | null>(null);
+  const [resetFilterNonce, setResetFilterNonce] = useState(0);
   const [header, setHeader] = useState<HeaderInfo>({ title: "Meser" });
   const headerOwner = useRef<string | null>(null);
   const backRef = useRef<(() => void) | null>(null);
@@ -91,46 +112,49 @@ export default function AppShell() {
     }
   }, [api, logout, refreshPending]);
 
-  const flushPending = useCallback(async (force = false) => {
-    if (!api || flushingRef.current) return;
-    flushingRef.current = true;
-    try {
-      const list = await getPendingOrders();
-      if (list.length === 0) return;
-      let changed = false;
-      for (const rec of list) {
-        const backoffMs = Math.min(2 ** rec.attempts * 5000, 60000);
-        if (!force && rec.attempts > 0 && Date.now() - rec.createdAt < backoffMs) continue;
-        try {
-          await api.createOrder(rec.payload);
-          await removePendingOrder(rec.localId);
-          changed = true;
-        } catch (e) {
-          if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-            logout();
-            break;
-          }
-          if (e instanceof ApiError && e.status === 0) {
-            await updatePendingOrderError(rec.localId, "Sin conexión", 0);
+  const flushPending = useCallback(
+    async (force = false) => {
+      if (!api || flushingRef.current) return;
+      flushingRef.current = true;
+      try {
+        const list = await getPendingOrders();
+        if (list.length === 0) return;
+        let changed = false;
+        for (const rec of list) {
+          const backoffMs = Math.min(2 ** rec.attempts * 5000, 60000);
+          if (!force && rec.attempts > 0 && Date.now() - rec.createdAt < backoffMs) continue;
+          try {
+            await api.createOrder(rec.payload);
+            await removePendingOrder(rec.localId);
             changed = true;
-            break;
+          } catch (e) {
+            if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+              logout();
+              break;
+            }
+            if (e instanceof ApiError && e.status === 0) {
+              await updatePendingOrderError(rec.localId, "Sin conexión", 0);
+              changed = true;
+              break;
+            }
+            await updatePendingOrderError(
+              rec.localId,
+              e instanceof ApiError ? e.message : "Error al sincronizar",
+              e instanceof ApiError ? e.code : undefined
+            );
+            changed = true;
           }
-          await updatePendingOrderError(
-            rec.localId,
-            e instanceof ApiError ? e.message : "Error al sincronizar",
-            e instanceof ApiError ? e.code : undefined
-          );
-          changed = true;
         }
+        if (changed) {
+          setPending(await getPendingOrders());
+          void load();
+        }
+      } finally {
+        flushingRef.current = false;
       }
-      if (changed) {
-        setPending(await getPendingOrders());
-        void load();
-      }
-    } finally {
-      flushingRef.current = false;
-    }
-  }, [api, logout, load]);
+    },
+    [api, logout, load]
+  );
 
   const tick = useCallback(async () => {
     await load();
@@ -149,7 +173,8 @@ export default function AppShell() {
     const openOrder = (data: Record<string, unknown> | undefined) => {
       if (!data) return;
       const notification = data.notification as { extra?: { orderId?: string } } | undefined;
-      const orderId = notification?.extra?.orderId ?? (data.extra as { orderId?: string } | undefined)?.orderId;
+      const orderId =
+        notification?.extra?.orderId ?? (data.extra as { orderId?: string } | undefined)?.orderId;
       if (!orderId) return;
       navigate({ name: "order-detail", orderId });
     };
@@ -178,34 +203,29 @@ export default function AppShell() {
       vibration: true,
       importance: 4,
     });
-    const close = startOrderListener(
-      connection.host,
-      connection.port,
-      session.token,
-      (event) => {
-        if (event.status === "READY" && event.scope !== "item" && event.orderId) {
-          const ready = orders.filter((o) => o.orderStatus?.paramStatus === "READY");
-          const badge = ready.some((o) => o.id === event.orderId) ? ready.length : ready.length + 1;
-          void notifyOrderReady(event, badge);
-        }
-        if (event.orderId) {
-          const orderId = event.orderId;
-          setDetailSignal((prev) => ({ orderId, nonce: (prev?.nonce ?? 0) + 1 }));
-          void load();
-        }
-        if (event.tableChanged || event.type === "tables-updated") {
-          setCatalogSignal((prev) => ({ kind: "tables", nonce: (prev?.nonce ?? 0) + 1 }));
-          if (api) {
-            void api
-              .getTables()
-              .then((freshTables) => saveCachedTables(freshTables))
-              .catch(() => undefined);
-          }
-        } else if (event.type === "catalog-updated") {
-          setCatalogSignal((prev) => ({ kind: "full", nonce: (prev?.nonce ?? 0) + 1 }));
-        }
+    const close = startOrderListener(connection.host, connection.port, session.token, (event) => {
+      if (event.status === "READY" && event.scope !== "item" && event.orderId) {
+        const ready = orders.filter((o) => o.orderStatus?.paramStatus === "READY");
+        const badge = ready.some((o) => o.id === event.orderId) ? ready.length : ready.length + 1;
+        void notifyOrderReady(event, badge);
       }
-    );
+      if (event.orderId) {
+        const orderId = event.orderId;
+        setDetailSignal((prev) => ({ orderId, nonce: (prev?.nonce ?? 0) + 1 }));
+        void load();
+      }
+      if (event.tableChanged || event.type === "tables-updated") {
+        setCatalogSignal((prev) => ({ kind: "tables", nonce: (prev?.nonce ?? 0) + 1 }));
+        if (api) {
+          void api
+            .getTables()
+            .then((freshTables) => saveCachedTables(freshTables))
+            .catch(() => undefined);
+        }
+      } else if (event.type === "catalog-updated") {
+        setCatalogSignal((prev) => ({ kind: "full", nonce: (prev?.nonce ?? 0) + 1 }));
+      }
+    });
     return close;
   }, [connection?.host, connection?.port, session?.token, load, orders, api]);
 
@@ -243,18 +263,28 @@ export default function AppShell() {
 
   const detailId = currentDetailId ?? lazy.detailId;
 
-// El header de órdenes sí se refresca con lastSync, pero los headers de
-// "nuevo pedido" y "detalle" los escriben las propias páginas: no se deben
-// sobrescribir aquí o el subtítulo (tipo de pedido) se borra en cada poll.
-useEffect(() => {
-  if (!isOrders) return;
-  setHeader({
-    title: connection?.clientName || "Meser",
-    subtitle: lastSync
-      ? `actualizado ${lastSync.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", timeZone: "America/Bogota" })}`
-      : connection?.host,
-  });
-}, [isOrders, connection, lastSync]);
+  // El header de órdenes sí se refresca con lastSync, pero los headers de
+  // "nuevo pedido" y "detalle" los escriben las propias páginas: no se deben
+  // sobrescribir aquí o el subtítulo (tipo de pedido) se borra en cada poll.
+  useEffect(() => {
+    if (!isOrders) return;
+    const syncText = lastSync
+      ? `Actualizado ${lastSync.toLocaleTimeString("es-CO", {
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone: "America/Bogota",
+        })}`
+      : undefined;
+    setHeader({
+      title: connection?.clientName || "Meser",
+      subtitle: (
+        <>
+          <ServerStatus state={online} onDark />
+          {syncText && <span className="text-xs text-shell-muted tabular-nums">{syncText}</span>}
+        </>
+      ),
+    });
+  }, [isOrders, connection, lastSync, online]);
 
   // Valores por defecto mientras la página monta; las páginas los pisan después.
   useEffect(() => {
@@ -280,17 +310,32 @@ useEffect(() => {
     else navigate({ name: "orders" });
   }, [navigate]);
 
+  const toggleLightDark = useCallback(() => {
+    setTheme(resolvedTheme === "dark" ? "light" : "dark");
+  }, [resolvedTheme, setTheme]);
+
   const right = (
-    <div className="flex items-center gap-2">
-      <ServerStatus state={online} onDark />
+    <div className="flex items-center gap-1">
+      {!isOrders && <ServerStatus state={online} onDark />}
       {isOrders && (
-        <button
-          onClick={() => void load()}
-          className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/15 transition-colors"
-          aria-label="Actualizar"
-        >
-          <RefreshIcon className={`w-5 h-5 ${loading ? "animate-spin" : ""}`} />
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={toggleLightDark}
+            className="w-9 h-9 rounded-[10px] flex items-center justify-center text-shell-ink hover:bg-shell-hover transition-colors duration-150"
+            aria-label={resolvedTheme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+          >
+            {resolvedTheme === "dark" ? <SunIcon className="w-5 h-5" /> : <MoonIcon className="w-5 h-5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="w-9 h-9 rounded-[10px] flex items-center justify-center text-shell-ink hover:bg-shell-hover transition-colors duration-150"
+            aria-label="Actualizar"
+          >
+            <RefreshIcon className={`w-5 h-5 ${loading ? "animate-spin" : ""}`} />
+          </button>
+        </>
       )}
     </div>
   );
@@ -310,7 +355,7 @@ useEffect(() => {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="min-h-screen flex flex-col bg-canvas">
       <div ref={topBarRef} className="fixed top-0 inset-x-0 z-40">
         <TopBar
           variant="brand"
@@ -319,8 +364,9 @@ useEffect(() => {
           left={
             showBack ? (
               <button
+                type="button"
                 onClick={onClickBack}
-                className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/15 transition-colors"
+                className="w-10 h-10 rounded-[10px] flex items-center justify-center text-shell-ink hover:bg-shell-hover transition-colors duration-150"
                 aria-label={isNew ? "Cancelar" : "Volver"}
               >
                 <BackIcon className="w-6 h-6" />
@@ -343,6 +389,8 @@ useEffect(() => {
             onRemovePending={removePending}
             onChangePendingTable={changePendingTable}
             catalogSignal={catalogSignal}
+            active={isOrders}
+            resetFilterNonce={resetFilterNonce}
           />
         </div>
 
@@ -379,8 +427,10 @@ useEffect(() => {
         ]}
         active={isOrders ? "orders" : undefined}
         onSelect={(id) => {
-          if (id === "orders") navigate({ name: "orders" });
-          else if (id === "profile") setMenuOpen(true);
+          if (id === "orders") {
+            setResetFilterNonce((n) => n + 1);
+            navigate({ name: "orders" });
+          } else if (id === "profile") setMenuOpen(true);
         }}
         center={
           isNew && primary
@@ -399,18 +449,25 @@ useEffect(() => {
       />
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)}>
-        <div className="flex items-center gap-3">
-          <div className="w-14 h-14 shrink-0 rounded-full gradient-brand text-white flex items-center justify-center text-xl font-black shadow-elev2">
+        <div className="flex items-center gap-3.5">
+          <div className="w-13 h-13 shrink-0 rounded-[14px] m-brand-gradient flex items-center justify-center text-xl font-black">
             {(session?.name || session?.username || "M").charAt(0).toUpperCase()}
           </div>
-          <div className="min-w-0">
-            <p className="font-bold text-neutral-dark truncate">{session?.name || session?.username}</p>
-            <p className="text-xs text-neutral-gray truncate">
-              @{session?.username} · {connection?.host}
-            </p>
+          <div className="min-w-0 flex-1">
+            <p className="font-extrabold text-ink truncate">{session?.name || session?.username}</p>
+            <div className="flex items-center gap-2 mt-1 flex-wrap">
+              <span className="text-xs text-ink-muted truncate">@{session?.username}</span>
+              <ServerStatus state={online} />
+            </div>
           </div>
         </div>
-        <div className="mt-6">
+
+        <div className="mt-5 pt-4 border-t border-divider">
+          <p className="text-xs font-bold text-ink-secondary mb-2">Apariencia</p>
+          <ThemeSwitcher />
+        </div>
+
+        <div className="mt-5">
           <Button full variant="danger" onClick={logout}>
             <LogoutIcon className="w-5 h-5" />
             Cerrar sesión

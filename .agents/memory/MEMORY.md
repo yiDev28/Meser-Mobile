@@ -8,6 +8,15 @@
 - **Caché offline**: IndexedDB `meser-catalog` v5 (`src/lib/cache.ts`) con cola `pending-orders` (idempotencia por `clientRef`).
 
 ## 2. Preferencias de UI y Operación Confirmadas
+- **Sistema de diseño "Fuego & Espresso" + "Comanda de Servicio"** (`@fontsource-variable/inter` local con `tabular-nums`, `lucide-react` + SVG estilo Lucide para moto de delivery y mesa real; `react-icons` retirado).
+- **Tema Claro + Oscuro Espresso nocturno** (`ThemeContext` con `@capacitor/preferences` + `@capacitor/status-bar`): degradé Brasa → Llama (`#FF330F` → `#FB7318`) como protagonista en CTAs, botón central, cabeceras en Claro y **siempre en los heros de `ConnectPage`, `LoginPage` y `ChangePinPage` (también en Oscuro)**; Espresso nocturno (`#120B08` / `#1D130E` / `#160E0A`) en Oscuro operativo.
+- **No mostrar IP/puerto fuera de `ConnectPage`**: en Login, Órdenes y Perfil mostrar únicamente el estado de conexión (`ServerStatus`: En línea / Conectando / Sin conexión).
+- **Reglas visuales confirmadas en dispositivo real**:
+  - **Cero barras de `3px/4px`** pegadas a bordes de cards y cero cuadritos genéricos de ícono repetitivos.
+  - Órdenes con estética de **Comanda** (encabezado de tipo con ícono + `#orden` + reloj, título y monto COP frente a frente, pie punteado `border-dashed` con estado e ítems).
+  - Filtros de tipo sin `"Todas"` (ícono arriba + label abajo + reset automático al volver a Órdenes); mesas como fichas de salón con **ícono de mesa bistró con 2 sillas**; **moto de delivery con caja** para `DELIVERY`.
+  - **Paleta fija de tipos de pedido (`orderTypeColor`)** unificada en todas las vistas (filtros, comandas, Paso 0, punto en header y detalle — Opción C Llama · Esmeralda · Azul): `ONSITE` `#D95D0B`/`#FB923C`, `CARRY` `#059669`/`#34D399`, `DELIVERY` `#1D4ED8`/`#60A5FA`.
+  - **Inputs con 1 solo borde limpio** (sin doble borde `outline` + `border`), **nombre del establecimiento siempre completo** (nunca `truncate`), **`BottomNav` con ícono arriba + label debajo**, y **notas de producto/orden en Bottom Sheet (`Sheet keyboardAware`)** pegado justo encima del teclado (sin doble compensación con `visualViewport`), con **Cancelar** + **Guardar nota** abajo y botón eliminar (`DeleteIcon`) en la esquina superior derecha solo al editar.
 - Interfaz móvil rápida para meseros en sala (acciones claras con una mano, feedback háptico y alertas sonoras locales `meser_bell.mp3`).
 - Respetar insets/safe areas Android (`src/plugins/insets.ts`).
 - **No asumir**: Si una preferencia visual, flujo de toma de pedido o manejo de errores de red no está en memoria ni en código, **preguntar al usuario** y guardar la decisión aquí.

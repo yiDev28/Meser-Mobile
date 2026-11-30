@@ -1,21 +1,27 @@
-import type { ComponentType, ReactNode } from "react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { OrderDTO, TableDTO } from "../lib/types";
 import type { PendingOrder } from "../lib/cache";
 import { TABLE_OCCUPIED_CODE } from "../lib/api";
+import { useTheme, type ThemeMode } from "../context/ThemeContext";
 import {
   AddIcon,
   ChairIcon,
+  ChevronRightIcon,
+  ClockIcon,
   CloudOffIcon,
   DeleteIcon,
   MapPinIcon,
+  MonitorIcon,
+  MoonIcon,
   OrderStatusIcon,
   OrderTypeIcon,
   RefreshIcon,
+  SunIcon,
   TableIcon,
   WarningIcon,
 } from "./icons";
-import { Button, formatTime, toneOf, Chip } from "./ui";
+import { Button, formatMoney, formatTime, orderTypeColor } from "./ui";
 
 export function TopBar({
   title,
@@ -23,7 +29,7 @@ export function TopBar({
   left,
   right,
   large,
-  variant = "default",
+  variant = "brand",
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
@@ -36,36 +42,114 @@ export function TopBar({
   return (
     <header
       className={`sticky top-0 z-10 safe-top-compact ${
-        brand ? "hero-gradient border-b border-white/20" : "bg-surface/95 backdrop-blur border-b border-outline/60"
+        brand
+          ? "m-shell-brand"
+          : "bg-surface text-ink border-b border-divider"
       }`}
     >
       <div
-        className={`app-width px-4 flex items-center justify-between gap-2 ${large ? "pt-2.5 pb-3 items-end" : "pt-2.5 pb-2"}`}
+        className={`app-width px-4 flex items-center justify-between gap-2.5 ${
+          large ? "pt-2.5 pb-3 items-end" : "pt-2.5 pb-2.5"
+        }`}
       >
         {left && <div className="shrink-0">{left}</div>}
         <div className={`min-w-0 ${left || right ? "flex-1" : ""}`}>
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-start gap-2.5 min-w-0">
             {brand && (
-              <img src="/logo-marca.png" alt="Meser" className="w-7 h-7 rounded-lg bg-white shrink-0 shadow-sm" />
+              <img
+                src="/logo-marca.png"
+                alt="Meser"
+                className="w-7 h-7 mt-0.5 rounded-[8px] bg-white shrink-0 shadow-xs"
+              />
             )}
             <h1
-              className={`truncate leading-tight ${large ? "text-[26px] font-black" : "text-lg font-extrabold"} ${
-                brand ? "text-white drop-shadow-sm" : "text-neutral-dark"
-              }`}
+              className={`leading-snug tracking-[-0.02em] break-words ${
+                large ? "text-2xl font-black" : "text-[17px] font-extrabold"
+              } ${brand ? "text-shell-ink" : "text-ink"}`}
             >
               {title}
             </h1>
           </div>
           {subtitle &&
             (typeof subtitle === "string" ? (
-              <p className={`text-xs truncate mt-0.5 ${brand ? "text-white/80" : "text-neutral-gray"}`}>{subtitle}</p>
+              <p
+                className={`text-xs mt-0.5 tabular-nums ${
+                  brand ? "text-shell-muted" : "text-ink-muted"
+                }`}
+              >
+                {subtitle}
+              </p>
             ) : (
-              <div className="mt-1.5 flex min-w-0">{subtitle}</div>
+              <div className="mt-1 flex items-center flex-wrap gap-1.5 min-w-0">{subtitle}</div>
             ))}
         </div>
         {right && <div className="shrink-0">{right}</div>}
       </div>
     </header>
+  );
+}
+
+export function ThemeSwitcher({ className = "" }: { className?: string }) {
+  const { theme, setTheme } = useTheme();
+  const options: { id: ThemeMode; label: string; Icon: ComponentType<{ className?: string }> }[] = [
+    { id: "light", label: "Claro", Icon: SunIcon },
+    { id: "dark", label: "Oscuro", Icon: MoonIcon },
+    { id: "system", label: "Sistema", Icon: MonitorIcon },
+  ];
+
+  return (
+    <div
+      className={`grid grid-cols-3 gap-1 p-1 rounded-[10px] bg-surface-subtle ${className}`}
+      role="radiogroup"
+      aria-label="Apariencia"
+    >
+      {options.map(({ id, label, Icon }) => {
+        const active = theme === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => setTheme(id)}
+            className={`min-h-[40px] rounded-[8px] px-2.5 py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors duration-150 ${
+              active
+                ? "bg-surface text-ink shadow-xs"
+                : "text-ink-secondary hover:text-ink"
+            }`}
+          >
+            <Icon className="w-4 h-4 shrink-0" />
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ThemeIconButton({ onDark = true }: { onDark?: boolean }) {
+  const { theme, cycleTheme } = useTheme();
+  const Icon = theme === "light" ? SunIcon : theme === "dark" ? MoonIcon : MonitorIcon;
+  const label =
+    theme === "light"
+      ? "Tema: Claro (toca para cambiar)"
+      : theme === "dark"
+        ? "Tema: Oscuro (toca para cambiar)"
+        : "Tema: Sistema (toca para cambiar)";
+  return (
+    <button
+      type="button"
+      onClick={cycleTheme}
+      aria-label={label}
+      title={label}
+      className={`w-10 h-10 rounded-[10px] flex items-center justify-center transition-colors duration-150 ${
+        onDark
+          ? "bg-white/15 text-white hover:bg-white/25"
+          : "bg-surface-subtle text-ink hover:bg-surface-hover"
+      }`}
+    >
+      <Icon className="w-5 h-5" />
+    </button>
   );
 }
 
@@ -82,6 +166,7 @@ export interface PrimaryAction {
     disabled?: boolean;
   };
 }
+
 export interface BottomNavTab {
   id: string;
   label: string;
@@ -89,21 +174,33 @@ export interface BottomNavTab {
   badge?: number;
 }
 
-export function ServerStatus({ state, onDark = false }: { state: "online" | "offline" | "connecting"; onDark?: boolean }) {
-  const states = {
-    online: { label: "En línea", dot: "bg-success", tone: "text-success", bg: "bg-success/15" },
-    offline: { label: "Sin conexión", dot: "bg-danger", tone: "text-danger", bg: "bg-danger/15" },
-    connecting: { label: "Conectando", dot: "bg-warn", tone: "text-warn", bg: "bg-warn/15" },
-  };
-  const st = states[state];
+export function ServerStatus({
+  state,
+  onDark = false,
+}: {
+  state: "online" | "offline" | "connecting";
+  onDark?: boolean;
+}) {
+  if (state === "offline") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-[8px] px-2.5 h-7 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap bg-[#b91c1c] text-white">
+        <span className="w-2 h-2 rounded-full bg-white" />
+        Sin conexión
+      </span>
+    );
+  }
+
+  const label = state === "online" ? "En línea" : "Conectando";
+  const dot = state === "online" ? "bg-ok" : "bg-warn animate-pulse";
+
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 h-7 text-xs font-bold whitespace-nowrap ${
-        onDark ? "bg-white/15 text-white" : `${st.bg} ${st.tone}`
+      className={`inline-flex items-center gap-1.5 rounded-[8px] px-2 h-6 text-[11px] font-semibold whitespace-nowrap ${
+        onDark ? "bg-white/15 text-white" : "bg-surface-subtle text-ink"
       }`}
     >
-      <span className={`w-2 h-2 rounded-full ${st.dot} ${state === "connecting" ? "animate-pulse" : ""}`} />
-      {st.label}
+      <span className={`w-2 h-2 rounded-full ${dot}`} />
+      {label}
     </span>
   );
 }
@@ -143,61 +240,75 @@ export function BottomNav({
       <button
         key={t.id}
         onClick={() => onSelect(t.id)}
-        className="flex-1 flex flex-col items-center justify-center py-2 gap-1"
+        className="relative flex-1 flex flex-col items-center justify-center py-2.5 gap-1 min-h-[52px]"
         aria-label={t.label}
       >
         <span
-          className={`flex flex-col items-center gap-1 transition-colors ${
-            isActive ? "text-primary" : "text-neutral-gray"
+          className={`relative flex flex-col items-center gap-1 transition-colors duration-150 ${
+            isActive ? "text-brand" : "text-ink-muted"
           }`}
         >
-          <Icon className={`w-6 h-6 ${isActive ? "text-primary" : ""}`} />
-          <span className="text-[10px] font-bold">{t.label}</span>
-        </span>
-        {!!t.badge && t.badge > 0 && (
-          <span className="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-[14px] h-4 px-1 rounded-full bg-danger text-white text-[9px] font-black tabular-nums leading-none">
-            {t.badge}
+          <span className="relative">
+            <Icon className="w-6 h-6" />
+            {!!t.badge && t.badge > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-[#b91c1c] text-white text-[10px] font-bold tabular-nums leading-none">
+                {t.badge}
+              </span>
+            )}
           </span>
-        )}
+          <span className="text-[11px] font-bold leading-none">{t.label}</span>
+        </span>
       </button>
     );
   };
 
   return (
     <nav
-      className="fixed bottom-0 inset-x-0 z-30 bg-surface/95 backdrop-blur border-t border-outline/70"
+      className="fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-divider"
       style={{ paddingBottom: "min(max(var(--safe-bottom), 6px), 40px)" }}
     >
       <div className="app-width grid grid-cols-[1fr_auto_1fr] px-2">
         <div className="flex justify-around">{left.map(renderTab)}</div>
         <div className="flex flex-row items-end justify-center gap-3">
           {center?.secondary && (
-            <div className="flex flex-col items-center px-1 -mt-6">
+            <div className="flex flex-col items-center px-1 -mt-5">
               <button
                 onClick={center.secondary.onClick}
                 disabled={center.secondary.disabled}
-                className="w-14 h-14 rounded-full bg-surface text-primary flex items-center justify-center shadow-elev2 active:scale-95 transition-transform disabled:opacity-60 border border-outline"
+                className="w-13 h-13 rounded-[14px] bg-surface-subtle text-ink flex items-center justify-center active:scale-95 transition-transform duration-150 disabled:opacity-50"
+                style={{ boxShadow: "var(--meser-shadow-elevated)" }}
                 aria-label={center.secondary.label}
               >
-                {center.secondary.icon ? <center.secondary.icon className="w-7 h-7" /> : <AddIcon className="w-7 h-7" />}
+                {center.secondary.icon ? (
+                  <center.secondary.icon className="w-6 h-6" />
+                ) : (
+                  <AddIcon className="w-6 h-6" />
+                )}
               </button>
-              <span className="text-[10px] font-bold text-primary mt-0.5">{center.secondary.label}</span>
+              <span className="text-[11px] font-bold text-ink-secondary mt-1 leading-none">
+                {center.secondary.label}
+              </span>
             </div>
           )}
           {center && (
-            <div className="flex flex-col items-center px-1 -mt-6">
+            <div className="flex flex-col items-center px-1 -mt-5">
               <button
                 onClick={center.onClick}
                 disabled={center.disabled}
-                className={`relative w-14 h-14 rounded-full gradient-brand text-white flex items-center justify-center shadow-elev2 active:scale-95 transition-transform disabled:opacity-60 ${center.active ? "ring-4 ring-primary/30" : ""}`}
+                className={`relative w-14 h-14 rounded-[14px] m-brand-gradient flex items-center justify-center active:scale-95 transition-transform duration-150 disabled:opacity-50 ${
+                  center.active ? "ring-3 ring-brand/30" : ""
+                }`}
+                style={{ boxShadow: "var(--meser-shadow-elevated)" }}
                 aria-label={center.label}
               >
-                {center.icon ? <center.icon className="w-7 h-7" /> : <AddIcon className="w-7 h-7" />}
+                {center.icon ? <center.icon className="w-6 h-6" /> : <AddIcon className="w-6 h-6" />}
                 {center.dot && (
-                  <span className="absolute top-0.5 right-0.5 w-3.5 h-3.5 rounded-full bg-danger border-2 border-white" />
+                  <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-brand-gold border-2 border-surface" />
                 )}
               </button>
-              <span className="text-[10px] font-bold text-primary mt-0.5">{center.label}</span>
+              <span className="text-[11px] font-bold text-brand mt-1 leading-none">
+                {center.label}
+              </span>
             </div>
           )}
         </div>
@@ -207,37 +318,154 @@ export function BottomNav({
   );
 }
 
+let cachedFullHeight = typeof window !== "undefined" ? window.innerHeight : 0;
+
+function useKeyboardSafeHeight(enabled: boolean): { height: number | null; kbOpen: boolean } {
+  const [state, setState] = useState<{ height: number | null; kbOpen: boolean }>({
+    height: null,
+    kbOpen: false,
+  });
+
+  useEffect(() => {
+    if (!enabled || typeof window === "undefined") {
+      setState({ height: null, kbOpen: false });
+      return;
+    }
+
+    const compute = () => {
+      const innerH = window.innerHeight;
+      const vv = window.visualViewport;
+      const vvH = vv ? vv.height : innerH;
+      const rawKb = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue("--keyboard-height") || "0"
+      );
+      const kb = Number.isFinite(rawKb) && rawKb > 0 ? rawKb : 0;
+
+      // Guardar la altura real sin teclado (máximo observado cuando kb === 0)
+      if (kb === 0) {
+        cachedFullHeight = Math.max(cachedFullHeight, innerH, vvH);
+      } else if (cachedFullHeight === 0) {
+        cachedFullHeight = Math.max(innerH, vvH);
+      }
+
+      const webViewShrank = cachedFullHeight - vvH > 80;
+
+      if (webViewShrank) {
+        // El WebView ya se redujo al espacio exacto sobre el teclado: NO volver a restar kb
+        setState({ height: Math.round(vvH), kbOpen: true });
+        return;
+      }
+
+      if (kb > 0) {
+        // El WebView no se encogió (adjustNothing estricto): restar kb sobre la altura real
+        const safeKb = Math.min(kb, cachedFullHeight * 0.52);
+        setState({ height: Math.max(300, Math.round(cachedFullHeight - safeKb)), kbOpen: true });
+        return;
+      }
+
+      setState({ height: null, kbOpen: false });
+    };
+
+    compute();
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", compute);
+    vv?.addEventListener("scroll", compute);
+    window.addEventListener("resize", compute);
+
+    const observer = new MutationObserver(compute);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
+
+    return () => {
+      vv?.removeEventListener("resize", compute);
+      vv?.removeEventListener("scroll", compute);
+      window.removeEventListener("resize", compute);
+      observer.disconnect();
+    };
+  }, [enabled]);
+
+  return state;
+}
+
 export function Sheet({
   open,
   onClose,
+  keyboardAware = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
+  keyboardAware?: boolean;
   children: ReactNode;
 }) {
+  const { height: visibleH, kbOpen } = useKeyboardSafeHeight(open && keyboardAware);
+
   if (!open) return null;
+
   return createPortal(
     <div className="fixed inset-0 z-[60]">
-      <div className="absolute inset-0 bg-black/30 animate-fade" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/50 animate-fade" onClick={onClose} />
       <div
-        className="absolute inset-x-0 bottom-0 bg-surface rounded-t-3xl px-5 pt-5 shadow-elev3 animate-sheet-up"
-        style={{ paddingBottom: "min(max(var(--safe-bottom), 20px), 40px)" }}
+        className="absolute inset-x-0 top-0 flex flex-col justify-end pointer-events-none"
+        style={{
+          height: visibleH ? `${visibleH}px` : "100%",
+          transition: "height 160ms cubic-bezier(0.32, 0.72, 0, 1)",
+        }}
       >
-        <div className="app-width">{children}</div>
+        <div
+          className="pointer-events-auto w-full bg-surface rounded-t-2xl px-5 pt-3 animate-sheet-up max-h-[88%] overflow-y-auto"
+          style={{
+            boxShadow: "var(--meser-shadow-elevated)",
+            paddingBottom: kbOpen
+              ? "14px"
+              : "min(max(var(--safe-bottom), 20px), 40px)",
+          }}
+        >
+          <div className="w-10 h-1 rounded-full bg-divider mx-auto mb-4" aria-hidden="true" />
+          <div className="app-width pb-1">{children}</div>
+        </div>
       </div>
     </div>,
     document.body
   );
 }
 
-const STATE_TONE: Record<string, { color: string; bg: string }> = {
-  PENDING: { color: "text-warn", bg: "bg-warn/15" },
-  PREPARATION: { color: "text-secondary", bg: "bg-secondary/15" },
-  READY: { color: "text-neutral-dark", bg: "bg-tertiary/30" },
-  DELIVERED: { color: "text-success", bg: "bg-success/15" },
-  CANCELED: { color: "text-danger", bg: "bg-danger/15" },
-  INVOICED: { color: "text-neutral-gray", bg: "bg-neutral-light/70" },
+type StatusStyle = {
+  kind: "solid" | "dot";
+  classes: string;
+  dotColor?: string;
+};
+
+const STATE_STYLE: Record<string, StatusStyle> = {
+  PENDING: {
+    kind: "dot",
+    classes: "bg-surface-subtle text-ink",
+    dotColor: "bg-warn",
+  },
+  PREPARATION: {
+    kind: "solid",
+    classes: "bg-[#c2410c] text-white",
+  },
+  READY: {
+    kind: "solid",
+    classes: "bg-[#047857] text-white",
+  },
+  DELIVERED: {
+    kind: "dot",
+    classes: "bg-surface-subtle text-ink",
+    dotColor: "bg-ok",
+  },
+  CANCELED: {
+    kind: "solid",
+    classes: "bg-[#b91c1c] text-white",
+  },
+  INVOICED: {
+    kind: "dot",
+    classes: "bg-surface-subtle text-ink-secondary",
+    dotColor: "bg-ink-muted",
+  },
 };
 
 export function StatusChip({
@@ -246,10 +474,24 @@ export function StatusChip({
   status?: { paramStatus?: string; name?: string } | null;
 }) {
   if (!status) return null;
-  const tone = STATE_TONE[status.paramStatus ?? ""] ?? STATE_TONE.INVOICED;
+  const st = STATE_STYLE[status.paramStatus ?? ""] ?? STATE_STYLE.INVOICED;
+
+  if (st.kind === "solid") {
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap ${st.classes}`}
+      >
+        <OrderStatusIcon status={status.paramStatus ?? ""} className="w-3.5 h-3.5 shrink-0" />
+        {status.name}
+      </span>
+    );
+  }
+
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${tone.bg} ${tone.color}`}>
-      <OrderStatusIcon status={status.paramStatus ?? ""} className="w-3.5 h-3.5" />
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${st.classes}`}
+    >
+      <span className={`w-2 h-2 rounded-full shrink-0 ${st.dotColor ?? "bg-ink-muted"}`} />
       {status.name}
     </span>
   );
@@ -261,53 +503,106 @@ export function Stepper({ step, total }: { step: number; total: number }) {
     dots.push(
       <span
         key={i}
-        className={`h-1.5 rounded-full transition-all ${i <= step ? "gradient-brand w-6" : "bg-neutral-light w-3"}`}
+        className={`h-1.5 rounded-full transition-all duration-150 ${
+          i <= step ? "bg-brand w-6" : "bg-surface-subtle w-3"
+        }`}
       />
     );
   }
   return <div className="flex items-center gap-1.5">{dots}</div>;
 }
 
+function computeOrderTotal(order: OrderDTO): number {
+  const direct = Number(order.total ?? 0);
+  if (!Number.isNaN(direct) && direct > 0) return direct;
+  if (!Array.isArray(order.items) || order.items.length === 0) return 0;
+  return order.items.reduce(
+    (sum, it) => sum + Number(it.menuItem?.price ?? 0) * Number(it.quantity ?? 0),
+    0
+  );
+}
+
+const STATUS_TEXT_COLOR: Record<string, string> = {
+  PENDING: "text-warn",
+  PREPARATION: "text-warn",
+  READY: "text-ok",
+  DELIVERED: "text-ok",
+  CANCELED: "text-err",
+  INVOICED: "text-ink-muted",
+};
+
 export function OrderCard({ order, onClick }: { order: OrderDTO; onClick: () => void }) {
-  const typeColor = order.type?.colorLabel || "#fb7318";
-  const tone = toneOf(typeColor);
+  const { resolvedTheme } = useTheme();
+  const typeColor = orderTypeColor(
+    order.type?.paramType,
+    resolvedTheme === "dark",
+    order.type?.colorLabel
+  );
+  const tableLabel = order.table?.name
+    ? order.table.name.toLowerCase().startsWith("mesa")
+      ? order.table.name
+      : `Mesa ${order.table.name}`
+    : null;
+  const customerName = order.metadataOrder?.[0]?.nameCustomer || order.guestCustomer?.name;
+  const primaryHeading = tableLabel || customerName || `Orden #${order.localNumber}`;
+  const orderTotal = computeOrderTotal(order);
+  const itemCount = Array.isArray(order.items)
+    ? order.items.reduce((sum, it) => sum + Number(it.quantity ?? 0), 0)
+    : 0;
+  const statusParam = order.orderStatus?.paramStatus ?? "";
+  const statusColorClass = STATUS_TEXT_COLOR[statusParam] ?? "text-ink-secondary";
+
   return (
     <button
       onClick={onClick}
-      className="w-full text-left app-surface overflow-hidden shadow-elev1 transition-transform active:scale-[0.99]"
+      className="w-full text-left m-card border border-divider p-3.5 transition-transform duration-150 active:scale-[0.99]"
     >
-      <span className="block h-1.5 w-full" style={{ backgroundColor: typeColor }} />
-      <span className="block p-4">
-        <div className="flex items-center gap-3">
-          <span
-            className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-            style={{ backgroundColor: typeColor, color: tone.text }}
-          >
-            <OrderTypeIcon type={order.type?.paramType ?? ""} className="w-6 h-6" />
+      <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-wider">
+        <span
+          className="inline-flex items-center gap-1.5 min-w-0 truncate"
+          style={{ color: typeColor }}
+        >
+          <OrderTypeIcon type={order.type?.paramType ?? ""} className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
+            {order.type?.name || "Pedido"} · #{order.localNumber}
           </span>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-lg font-black text-primary tabular-nums">#{order.localNumber}</span>
-              <Chip color={order.type?.colorLabel || "#fb7318"} size="sm">
-                {order.type?.name || "Pedido"}
-              </Chip>
-            </div>
-            {(order.metadataOrder?.[0]?.nameCustomer || order.table?.name) && (
-              <p className="text-xs text-neutral-gray mt-1 truncate">
-                {order.metadataOrder?.[0]?.nameCustomer}
-                {order.table?.name
-                ? (order.metadataOrder?.[0]?.nameCustomer ? " · " : "") +
-                  (order.table.name.toLowerCase().startsWith("mesa") ? order.table.name : `Mesa ${order.table.name}`)
-                : ""}
-              </p>
-            )}
-          </div>
-          <div className="flex flex-col items-end gap-1.5 shrink-0">
-            <StatusChip status={order.orderStatus} />
-            <span className="text-[11px] text-neutral-gray">{formatTime(order.createdAt)}</span>
-          </div>
+        </span>
+        <span className="inline-flex items-center gap-1 text-ink-muted font-semibold tabular-nums shrink-0">
+          <ClockIcon className="w-3 h-3 shrink-0" />
+          {formatTime(order.createdAt)}
+        </span>
+      </div>
+
+      <div className="flex items-baseline justify-between gap-2 mt-2">
+        <div className="min-w-0">
+          <span className="block text-[18px] font-black text-ink tracking-tight leading-snug truncate">
+            {primaryHeading}
+          </span>
+          {tableLabel && customerName && (
+            <p className="text-xs text-ink-secondary mt-0.5 truncate">{customerName}</p>
+          )}
         </div>
-      </span>
+        {orderTotal > 0 && (
+          <span className="text-[18px] font-black text-ink tabular-nums shrink-0">
+            {formatMoney(orderTotal)}
+          </span>
+        )}
+      </div>
+
+      <div className="mt-2.5 pt-2 border-t border-dashed border-divider flex items-center justify-between gap-2 text-xs">
+        {order.orderStatus ? (
+          <span className={`inline-flex items-center gap-1.5 font-bold ${statusColorClass}`}>
+            <OrderStatusIcon status={statusParam} className="w-3.5 h-3.5 shrink-0" />
+            <span>{order.orderStatus.name}</span>
+          </span>
+        ) : (
+          <span className="text-ink-muted font-medium">Sin estado</span>
+        )}
+        <span className="inline-flex items-center gap-0.5 text-ink-muted font-semibold tabular-nums shrink-0">
+          {itemCount > 0 ? `${itemCount} ${itemCount === 1 ? "ítem" : "ítems"}` : "Ver"}
+          <ChevronRightIcon className="w-3.5 h-3.5 shrink-0" />
+        </span>
+      </div>
     </button>
   );
 }
@@ -327,75 +622,70 @@ export function PendingOrderCard({
   const isTableConflict =
     order.errorCode === TABLE_OCCUPIED_CODE ||
     Boolean(order.error && /ocupada/i.test(order.error));
+
   return (
-    <div className="w-full p-4 rounded-[14px] bg-warn/10 border-2 border-dashed border-warn/40">
-      <div className="flex items-center gap-3">
+    <div className="w-full m-card border border-divider p-3.5">
+      <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-wider">
         <span
-          className="w-11 h-11 rounded-xl flex items-center justify-center text-white shrink-0"
-          style={{ backgroundColor: s?.typeColor || "#d8800d" }}
+          className={`inline-flex items-center gap-1.5 ${
+            isTableConflict ? "text-err" : "text-warn"
+          }`}
         >
-          {isTableConflict ? <TableIcon className="w-6 h-6" /> : <CloudOffIcon className="w-6 h-6" />}
+          {isTableConflict ? (
+            <>
+              <WarningIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>Mesa ocupada</span>
+            </>
+          ) : (
+            <>
+              <CloudOffIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>Sin sincronizar</span>
+            </>
+          )}
         </span>
-        <div className="flex-1 min-w-0">
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-black ${
-              isTableConflict ? "bg-danger/15 text-danger" : "bg-warn/15 text-warn"
-            }`}
-          >
-            {isTableConflict ? (
-              <>
-                <WarningIcon className="w-3.5 h-3.5" />
-                Mesa ocupada
-              </>
-            ) : (
-              <>
-                <CloudOffIcon className="w-3.5 h-3.5" />
-                Sin sincronizar
-              </>
-            )}
-          </span>
-          <p className="text-sm font-bold text-neutral-dark truncate mt-1">
-            {s?.typeName || "Pedido"}
-            {s?.label ? ` · ${s.label}` : ""}
-          </p>
-          <p className="text-xs text-neutral-gray mt-0.5">
-            {s?.itemCount && s.itemCount > 0 ? `${s.itemCount} producto${s.itemCount === 1 ? "" : "s"}` : ""}
-          </p>
-        </div>
-        <span className="text-[11px] text-neutral-gray shrink-0">
+        <span className="inline-flex items-center gap-1 text-ink-muted font-semibold tabular-nums shrink-0">
+          <ClockIcon className="w-3 h-3 shrink-0" />
           {formatTime(new Date(order.createdAt).toISOString())}
         </span>
       </div>
+
+      <div className="flex items-baseline justify-between gap-2 mt-2">
+        <p className="text-base font-black text-ink truncate">
+          {s?.label || s?.typeName || "Pedido pendiente"}
+        </p>
+        {s?.itemCount && s.itemCount > 0 ? (
+          <span className="text-xs font-bold text-ink-secondary tabular-nums shrink-0">
+            {s.itemCount} {s.itemCount === 1 ? "ítem" : "ítems"}
+          </span>
+        ) : null}
+      </div>
+
+      {s?.label && s?.typeName && (
+        <p className="text-xs text-ink-secondary mt-0.5">{s.typeName}</p>
+      )}
+
       {order.error && (
-        <p className="text-xs text-danger mt-2 bg-danger/10 px-2.5 py-1.5 rounded-lg">
+        <p className="text-xs font-medium text-err mt-2.5 bg-surface-subtle px-3 py-2 rounded-[10px]">
           {isTableConflict ? order.error : `Error al sincronizar: ${order.error}`}
         </p>
       )}
-      <div className="flex gap-2 mt-3 flex-wrap">
+
+      <div className="flex gap-2 mt-3 pt-2.5 border-t border-dashed border-divider flex-wrap">
         {isTableConflict && onChangeTable ? (
-          <button
-            onClick={onChangeTable}
-            className="flex-1 px-3 py-2 rounded-full gradient-brand text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform shadow-sm"
-          >
+          <Button variant="primary" className="flex-1" onClick={onChangeTable}>
             <TableIcon className="w-4 h-4" />
             Elegir otra mesa
-          </button>
+          </Button>
         ) : (
-          <button
-            onClick={onRetry}
-            className="flex-1 px-3 py-2 rounded-full bg-warn text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform"
-          >
+          <Button variant="neutral" className="flex-1" onClick={onRetry}>
             <RefreshIcon className="w-4 h-4" />
             Enviar ahora
-          </button>
+          </Button>
         )}
-        <button
-          onClick={onRemove}
-          className="px-3 py-2 rounded-full bg-surface border border-neutral-light text-neutral-dark text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform"
-        >
+        <Button variant="secondary" onClick={onRemove}>
           <DeleteIcon className="w-4 h-4" />
           Eliminar
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -448,27 +738,27 @@ export function TableSuggestionSheet({
     <Sheet open={open} onClose={onClose}>
       <div className="space-y-3">
         <div className="flex items-start gap-3">
-          <span className="w-11 h-11 rounded-2xl bg-danger/15 text-danger flex items-center justify-center shrink-0">
-            <WarningIcon className="w-6 h-6" />
+          <span className="w-11 h-11 rounded-[10px] bg-[#b91c1c] text-white flex items-center justify-center shrink-0">
+            <WarningIcon className="w-5 h-5" />
           </span>
           <div className="min-w-0">
-            <p className="text-base font-black text-neutral-dark leading-snug">
+            <p className="text-base font-extrabold text-ink leading-snug">
               La Mesa {cleanOccupied} acaba de ser ocupada
             </p>
-            <p className="text-xs text-neutral-gray mt-0.5">
+            <p className="text-xs text-ink-secondary mt-0.5">
               {actionLabel}. Tu pedido se mantendrá intacto.
             </p>
           </div>
         </div>
 
         {freeTables.length === 0 ? (
-          <div className="py-6 text-center text-sm text-neutral-gray bg-background rounded-2xl px-4">
+          <div className="py-6 text-center text-sm text-ink-secondary bg-surface-subtle rounded-[12px] px-4">
             No hay mesas libres disponibles en este momento.
           </div>
         ) : (
-          <div className="max-h-[52vh] overflow-y-auto pr-1 -mx-1 px-1 space-y-2 pt-1">
-            <p className="text-[11px] font-black uppercase tracking-wider text-neutral-gray">
-              Mesas disponibles sugeridas ({freeTables.length})
+          <div className="max-h-[52vh] overflow-y-auto pr-1 -mx-1 px-1 space-y-2.5 pt-1">
+            <p className="text-xs font-bold text-ink-secondary tabular-nums">
+              Mesas disponibles ({freeTables.length})
             </p>
             <div className="grid grid-cols-2 gap-2.5">
               {freeTables.map((t) => {
@@ -484,24 +774,28 @@ export function TableSuggestionSheet({
                     type="button"
                     disabled={busy}
                     onClick={() => onSelectTable(t)}
-                    className={`relative flex items-center gap-2.5 app-surface px-3 py-2.5 text-left transition-all active:scale-[0.97] border ${
-                      isSameZone ? "border-primary/40 shadow-elev1" : "border-outline/40"
+                    className={`relative flex items-center gap-2.5 bg-surface-subtle hover:bg-surface-hover rounded-[12px] px-3 py-3 text-left transition-all duration-150 active:scale-[0.98] ${
+                      isSameZone ? "ring-2 ring-brand" : ""
                     }`}
                   >
-                    <span className="w-10 h-10 shrink-0 rounded-xl gradient-brand flex items-center justify-center text-white shadow-sm">
+                    <span
+                      className={`w-10 h-10 shrink-0 rounded-[10px] flex items-center justify-center ${
+                        isSameZone ? "bg-brand text-white" : "bg-surface text-ink"
+                      }`}
+                    >
                       <TableIcon className="w-5 h-5" />
                     </span>
                     <span className="flex-1 min-w-0">
-                      <span className="block font-black text-sm text-neutral-dark leading-tight truncate">
+                      <span className="block font-extrabold text-sm text-ink leading-tight truncate">
                         Mesa {label}
                       </span>
-                      <span className="flex items-center gap-1 text-[11px] text-neutral-gray mt-0.5 tabular-nums">
-                        <ChairIcon className="w-3.5 h-3.5" />
+                      <span className="flex items-center gap-1 text-xs text-ink-secondary mt-0.5 tabular-nums">
+                        <ChairIcon className="w-3.5 h-3.5 shrink-0" />
                         {t.seats}
                         {reserved && <span className="text-warn font-bold ml-1">· Reservada</span>}
                       </span>
                       {location && (
-                        <span className="flex items-center gap-1 text-[10px] text-neutral-gray mt-0.5 truncate">
+                        <span className="flex items-center gap-1 text-[11px] text-ink-muted mt-0.5 truncate">
                           <MapPinIcon className="w-3 h-3 shrink-0" />
                           {location}
                         </span>
