@@ -10,12 +10,14 @@ import { CheckCircleIcon, NotesIcon, OrderTypeIcon } from "../components/icons";
 
 export default function OrderDetailPage({
   orderId,
+  active = true,
   setHeader,
   registerBack,
   refreshOrders,
   refreshSignal,
 }: {
   orderId: string;
+  active?: boolean;
   setHeader: (h: { title: ReactNode; subtitle?: ReactNode }) => void;
   registerBack: (fn: (() => void) | null) => void;
   refreshOrders: () => Promise<void>;
@@ -51,56 +53,32 @@ export default function OrderDetailPage({
   );
 
   useEffect(() => {
+    if (!active) return;
     void loadOrder();
-  }, [loadOrder]);
+  }, [active, loadOrder]);
 
   // Red de seguridad: si el evento SSE no llegó (app desconectada, etc.),
-  // el detalle se refresca solo cada 10s mientras esté abierto.
+  // el detalle se refresca solo cada 10s mientras esté visible.
   useEffect(() => {
+    if (!active) return;
     const timer = window.setInterval(() => void loadOrder(true), 10000);
     return () => window.clearInterval(timer);
-  }, [loadOrder]);
+  }, [active, loadOrder]);
 
   // Refresco inmediato cuando el servidor avisa que esta orden cambió.
   useEffect(() => {
-    if (!refreshSignal || refreshSignal.orderId !== orderId) return;
+    if (!active || !refreshSignal || refreshSignal.orderId !== orderId) return;
     void loadOrder(true);
-  }, [refreshSignal, orderId, loadOrder]);
+  }, [active, refreshSignal, orderId, loadOrder]);
 
   useEffect(() => {
-    let mounted = true;
-    (async () => {
-      if (!api) return;
-      try {
-        const o = await api.getOrder(orderId);
-        if (mounted) {
-          setOrder(o);
-          setError("");
-        }
-      } catch (e) {
-        if (mounted) {
-          if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-            navigate({ name: "login" });
-          } else {
-            setError(e instanceof ApiError ? e.message : "No se pudo cargar la orden.");
-          }
-        }
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, [api, orderId, navigate]);
-
-  useEffect(() => {
+    if (!active) return;
     setHeader({
       title: order ? `Orden #${order.localNumber}` : "Detalle de orden",
       subtitle: order?.type?.name || "Cargando…",
     });
     registerBack(() => navigate({ name: "orders" }));
-  }, [order, setHeader, registerBack, navigate]);
+  }, [active, order, setHeader, registerBack, navigate]);
 
   async function handleAdvance() {
     if (!api || advancing) return;

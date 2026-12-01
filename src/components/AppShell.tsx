@@ -411,6 +411,7 @@ export default function AppShell() {
           <div className={isDetail ? "" : "hidden"}>
             <OrderDetailPage
               orderId={detailId}
+              active={isDetail}
               setHeader={setHeader}
               registerBack={registerBack}
               refreshOrders={load}
