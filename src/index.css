@@ -19,6 +19,10 @@ body,
 body {
   margin: 0;
   background-color: var(--meser-canvas);
+  background-image: var(--meser-canvas-glow);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: cover;
   color: var(--meser-ink);
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;
@@ -103,21 +107,45 @@ textarea {
 
   .meser-card,
   .m-card {
-    background-color: var(--meser-surface);
+    background: var(--meser-glass-card-bg);
+    backdrop-filter: var(--meser-glass-card-filter);
+    -webkit-backdrop-filter: var(--meser-glass-card-filter);
+    border: 1px solid var(--meser-glass-card-border);
     border-radius: var(--meser-radius-card);
-    box-shadow: var(--meser-shadow-card), var(--meser-card-ring);
+    box-shadow: var(--meser-glass-card-shadow);
   }
 
   .m-card-elevated {
-    background-color: var(--meser-surface);
+    background: var(--meser-glass-card-bg);
+    backdrop-filter: var(--meser-glass-card-filter);
+    -webkit-backdrop-filter: var(--meser-glass-card-filter);
+    border: 1px solid var(--meser-glass-card-border);
     border-radius: var(--meser-radius-card);
-    box-shadow: var(--meser-shadow-elevated), var(--meser-card-ring);
+    box-shadow: var(--meser-shadow-elevated), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
 
   .m-shell-brand {
     background: var(--meser-shell-bg);
     color: var(--meser-shell-ink);
     border-bottom: 1px solid var(--meser-shell-divider);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+  }
+
+  .m-glass-nav {
+    background: var(--meser-glass-nav-bg);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+    border-top: 1px solid var(--meser-glass-nav-border);
+    box-shadow: 0 -6px 20px -8px rgba(33, 18, 13, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .m-glass-sheet {
+    background: var(--meser-glass-sheet-bg);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    border-top: 1px solid var(--meser-glass-card-border);
+    box-shadow: var(--meser-shadow-elevated), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
 
   .m-brand-gradient {

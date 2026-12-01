@@ -22,4 +22,5 @@
 - **No asumir**: Si una preferencia visual, flujo de toma de pedido o manejo de errores de red no está en memoria ni en código, **preguntar al usuario** y guardar la decisión aquí.
 
 ## 3. Reglas Aprendidas en Producción MVP (Historial)
+- `[2026-12-01]` **Glass Sutil Mobile**: Implementado fondo degradé cálido, BottomNav, Bottom Sheets y modales con Glass Sutil optimizado para Android WebView (`blur(10px) saturate(155%)`), degradé Brasa→Llama vivo en Oscuro (`.dark`) y 0 franjas de color en cards.
 - `[2026-11-24]` **Base de memoria inicializada**: Preservar `pending-orders` en IndexedDB ante cortes Wi-Fi; verificar siempre `git diff` antes de editar y ejecutar `npm run lint` (`oxlint`) + `npm run build` antes de cerrar.

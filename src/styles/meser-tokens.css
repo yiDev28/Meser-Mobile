@@ -9,13 +9,32 @@
   --meser-brand-gradient: linear-gradient(135deg, #ff330f 0%, #fb7318 100%);
   --meser-brand-gradient-hover: linear-gradient(135deg, #e02909 0%, #ea630d 100%);
 
-  /* Shell de identidad: degradé de marca en Claro, Espresso nocturno en Oscuro */
+  /* Shell de identidad: degradé Brasa -> Llama sólido (sin transparencia al hacer scroll) */
   --meser-shell: #ff330f;
   --meser-shell-bg: linear-gradient(135deg, #ff330f 0%, #fb7318 100%);
   --meser-shell-hover: rgba(255, 255, 255, 0.18);
   --meser-shell-ink: #ffffff;
   --meser-shell-muted: rgba(255, 255, 255, 0.88);
   --meser-shell-divider: rgba(255, 255, 255, 0.18);
+
+  /* Fondo ambiental degradé cálido (Fuego & Espresso) */
+  --meser-canvas-glow:
+    radial-gradient(52% 48% at 10% 6%, rgba(255, 51, 15, 0.18) 0%, transparent 62%),
+    radial-gradient(48% 46% at 90% 14%, rgba(251, 115, 24, 0.19) 0%, transparent 60%),
+    radial-gradient(56% 48% at 48% 96%, rgba(249, 203, 67, 0.15) 0%, transparent 65%),
+    linear-gradient(145deg, #f6efe7 0%, #efe3d5 52%, #f5ece2 100%);
+
+  /* Superficies Glass Sutil optimizadas para Android (blur 10px @ 60fps) — Modo Claro */
+  --meser-glass-card-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.74) 0%, rgba(255, 255, 255, 0.56) 100%);
+  --meser-glass-card-border: rgba(255, 255, 255, 0.82);
+  --meser-glass-card-shadow:
+    0 10px 26px -10px rgba(33, 18, 13, 0.12),
+    0 0 0 1px rgba(33, 18, 13, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --meser-glass-card-filter: blur(10px) saturate(155%);
+  --meser-glass-nav-bg: linear-gradient(180deg, rgba(255, 253, 250, 0.84) 0%, rgba(250, 244, 238, 0.76) 100%);
+  --meser-glass-nav-border: rgba(255, 255, 255, 0.78);
+  --meser-glass-sheet-bg: linear-gradient(135deg, rgba(255, 253, 250, 0.92) 0%, rgba(255, 250, 245, 0.84) 100%);
 
   /* Superficies y Tintas — Modo Claro */
   --meser-canvas: #f6f3ee;
@@ -61,12 +80,29 @@
   --meser-brand-gradient: linear-gradient(135deg, #ff3d1a 0%, #fb7318 100%);
   --meser-brand-gradient-hover: linear-gradient(135deg, #ff5533 0%, #fc842f 100%);
 
-  --meser-shell: #160e0a;
-  --meser-shell-bg: #160e0a;
-  --meser-shell-hover: #241711;
-  --meser-shell-ink: #fff8f2;
-  --meser-shell-muted: #b69b8f;
-  --meser-shell-divider: rgba(255, 232, 214, 0.1);
+  --meser-shell: #d6260c;
+  --meser-shell-bg: linear-gradient(135deg, #d6260c 0%, #da5c10 100%);
+  --meser-shell-hover: rgba(255, 255, 255, 0.18);
+  --meser-shell-ink: #ffffff;
+  --meser-shell-muted: rgba(255, 255, 255, 0.86);
+  --meser-shell-divider: rgba(255, 255, 255, 0.16);
+
+  --meser-canvas-glow:
+    radial-gradient(52% 48% at 10% 8%, rgba(255, 51, 15, 0.30) 0%, transparent 62%),
+    radial-gradient(48% 46% at 88% 16%, rgba(251, 115, 24, 0.24) 0%, transparent 60%),
+    radial-gradient(54% 46% at 48% 95%, rgba(217, 93, 11, 0.18) 0%, transparent 66%),
+    linear-gradient(145deg, #120b08 0%, #190e09 55%, #110906 100%);
+
+  --meser-glass-card-bg: linear-gradient(135deg, rgba(255, 244, 234, 0.10) 0%, rgba(255, 244, 234, 0.05) 100%);
+  --meser-glass-card-border: rgba(255, 244, 234, 0.18);
+  --meser-glass-card-shadow:
+    0 14px 32px -10px rgba(0, 0, 0, 0.58),
+    0 2px 10px rgba(0, 0, 0, 0.30),
+    inset 0 1px 0 rgba(255, 248, 242, 0.20);
+  --meser-glass-card-filter: blur(10px) saturate(155%);
+  --meser-glass-nav-bg: linear-gradient(180deg, rgba(28, 18, 13, 0.84) 0%, rgba(18, 11, 8, 0.78) 100%);
+  --meser-glass-nav-border: rgba(255, 244, 234, 0.14);
+  --meser-glass-sheet-bg: linear-gradient(135deg, rgba(36, 22, 16, 0.90) 0%, rgba(24, 15, 11, 0.84) 100%);
 
   --meser-canvas: #120b08;
   --meser-surface: #1d130e;

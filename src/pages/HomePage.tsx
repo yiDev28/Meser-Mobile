@@ -253,7 +253,7 @@ export default function HomePage({
             }
           />
         ) : (
-          <div className="grid gap-3 tab:grid-cols-2 wide:grid-cols-3">
+          <div className="grid gap-5 pt-3 tab:grid-cols-2 wide:grid-cols-3">
             {filteredOrders.map((o) => (
               <OrderCard
                 key={o.id}

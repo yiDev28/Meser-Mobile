@@ -264,7 +264,7 @@ export function BottomNav({
 
   return (
     <nav
-      className="fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-divider"
+      className="fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-divider shadow-[0_-4px_16px_rgba(33,18,13,0.06)]"
       style={{ paddingBottom: "min(max(var(--safe-bottom), 6px), 40px)" }}
     >
       <div className="app-width grid grid-cols-[1fr_auto_1fr] px-2">
@@ -415,9 +415,8 @@ export function Sheet({
         }}
       >
         <div
-          className="pointer-events-auto w-full bg-surface rounded-t-2xl px-5 pt-3 animate-sheet-up max-h-[88%] overflow-y-auto"
+          className="pointer-events-auto w-full m-glass-sheet rounded-t-2xl px-5 pt-3 animate-sheet-up max-h-[88%] overflow-y-auto"
           style={{
-            boxShadow: "var(--meser-shadow-elevated)",
             paddingBottom: kbOpen
               ? "14px"
               : "min(max(var(--safe-bottom), 20px), 40px)",
@@ -551,57 +550,97 @@ export function OrderCard({ order, onClick }: { order: OrderDTO; onClick: () => 
     : 0;
   const statusParam = order.orderStatus?.paramStatus ?? "";
   const statusColorClass = STATUS_TEXT_COLOR[statusParam] ?? "text-ink-secondary";
+  const isDark = resolvedTheme === "dark";
+  const paramType = (order.type?.paramType ?? "").toUpperCase();
+
+  const headerGradient = isDark
+    ? `linear-gradient(135deg, color-mix(in srgb, ${typeColor} 24%, transparent) 0%, color-mix(in srgb, ${typeColor} 6%, transparent) 100%)`
+    : `linear-gradient(135deg, color-mix(in srgb, ${typeColor} 15%, transparent) 0%, color-mix(in srgb, ${typeColor} 3%, transparent) 100%)`;
+
+  const sealStyle =
+    paramType === "ONSITE"
+      ? {
+          backgroundImage: "linear-gradient(145deg, #FB7318 0%, #D95D0B 100%)",
+          boxShadow:
+            "0 8px 16px -4px rgba(217, 93, 11, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.35)",
+        }
+      : paramType === "CARRY"
+        ? {
+            backgroundImage: "linear-gradient(145deg, #10B981 0%, #059669 100%)",
+            boxShadow:
+              "0 8px 16px -4px rgba(5, 150, 105, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.35)",
+          }
+        : paramType === "DELIVERY"
+          ? {
+              backgroundImage: "linear-gradient(145deg, #3B82F6 0%, #1D4ED8 100%)",
+              boxShadow:
+                "0 8px 16px -4px rgba(29, 78, 216, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.35)",
+            }
+          : {
+              backgroundImage: `linear-gradient(145deg, color-mix(in srgb, ${typeColor} 85%, #ffffff) 0%, ${typeColor} 100%)`,
+              boxShadow: `0 8px 16px -4px color-mix(in srgb, ${typeColor} 50%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35)`,
+            };
 
   return (
     <button
       onClick={onClick}
-      className="w-full text-left m-card border border-divider p-3.5 transition-transform duration-150 active:scale-[0.99]"
+      className="relative w-full text-left m-card border border-divider flex flex-col transition-transform duration-150 active:scale-[0.99]"
     >
-      <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-wider">
+      <div
+        className="absolute -top-3 right-3 z-10 w-12 h-12 rounded-[13px] flex items-center justify-center text-white border border-white/25 pointer-events-none"
+        style={sealStyle}
+        aria-hidden="true"
+      >
+        <OrderTypeIcon type={order.type?.paramType ?? ""} className="w-6 h-6 shrink-0" />
+      </div>
+
+      <div
+        className="px-3.5 py-2 pr-17 rounded-t-[13px] flex flex-col gap-0.5 border-b border-divider/60"
+        style={{ backgroundImage: headerGradient }}
+      >
         <span
-          className="inline-flex items-center gap-1.5 min-w-0 truncate"
+          className="text-[11px] font-extrabold uppercase tracking-wider truncate tabular-nums"
           style={{ color: typeColor }}
         >
-          <OrderTypeIcon type={order.type?.paramType ?? ""} className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">
-            {order.type?.name || "Pedido"} · #{order.localNumber}
-          </span>
+          {order.type?.name || "Pedido"} · #{order.localNumber}
         </span>
-        <span className="inline-flex items-center gap-1 text-ink-muted font-semibold tabular-nums shrink-0">
+        <span className="inline-flex items-center gap-1 text-[11px] text-ink-secondary font-semibold tabular-nums">
           <ClockIcon className="w-3 h-3 shrink-0" />
           {formatTime(order.createdAt)}
         </span>
       </div>
 
-      <div className="flex items-baseline justify-between gap-2 mt-2">
-        <div className="min-w-0">
-          <span className="block text-[18px] font-black text-ink tracking-tight leading-snug truncate">
-            {primaryHeading}
-          </span>
-          {tableLabel && customerName && (
-            <p className="text-xs text-ink-secondary mt-0.5 truncate">{customerName}</p>
+      <div className="p-3.5 pt-2.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="min-w-0">
+            <span className="block text-[18px] font-black text-ink tracking-tight leading-snug truncate">
+              {primaryHeading}
+            </span>
+            {tableLabel && customerName && (
+              <p className="text-xs text-ink-secondary mt-0.5 truncate">{customerName}</p>
+            )}
+          </div>
+          {orderTotal > 0 && (
+            <span className="text-[18px] font-black text-ink tabular-nums shrink-0">
+              {formatMoney(orderTotal)}
+            </span>
           )}
         </div>
-        {orderTotal > 0 && (
-          <span className="text-[18px] font-black text-ink tabular-nums shrink-0">
-            {formatMoney(orderTotal)}
-          </span>
-        )}
-      </div>
 
-      <div className="mt-2.5 pt-2 border-t border-dashed border-divider flex items-center justify-between gap-2 text-xs">
-        {order.orderStatus ? (
-          <span className={`inline-flex items-center gap-1.5 font-bold ${statusColorClass}`}>
-            <OrderStatusIcon status={statusParam} className="w-3.5 h-3.5 shrink-0" />
-            <span>{order.orderStatus.name}</span>
+        <div className="mt-2.5 pt-2 border-t border-dashed border-divider flex items-center justify-between gap-2 text-xs">
+          {order.orderStatus ? (
+            <span className={`inline-flex items-center gap-1.5 font-bold ${statusColorClass}`}>
+              <OrderStatusIcon status={statusParam} className="w-3.5 h-3.5 shrink-0" />
+              <span>{order.orderStatus.name}</span>
+            </span>
+          ) : (
+            <span className="text-ink-muted font-medium">Sin estado</span>
+          )}
+          <span className="inline-flex items-center gap-0.5 text-ink-muted font-semibold tabular-nums shrink-0">
+            {itemCount > 0 ? `${itemCount} ${itemCount === 1 ? "ítem" : "ítems"}` : "Ver"}
+            <ChevronRightIcon className="w-3.5 h-3.5 shrink-0" />
           </span>
-        ) : (
-          <span className="text-ink-muted font-medium">Sin estado</span>
-        )}
-        <span className="inline-flex items-center gap-0.5 text-ink-muted font-semibold tabular-nums shrink-0">
-          {itemCount > 0 ? `${itemCount} ${itemCount === 1 ? "ítem" : "ítems"}` : "Ver"}
-          <ChevronRightIcon className="w-3.5 h-3.5 shrink-0" />
-        </span>
+        </div>
       </div>
     </button>
   );

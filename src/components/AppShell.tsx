@@ -355,7 +355,7 @@ export default function AppShell() {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col bg-canvas">
+    <div className="min-h-screen flex flex-col bg-transparent">
       <div ref={topBarRef} className="fixed top-0 inset-x-0 z-40">
         <TopBar
           variant="brand"
