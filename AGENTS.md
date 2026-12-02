@@ -64,4 +64,4 @@ src/
    - Si una preferencia visual, interacción táctil o regla operativa no está definida, **pregunta al usuario** con opciones concretas y persiste su decisión en `.agents/memory/MEMORY.md`.
 4. **Verificación obligatoria antes de cerrar**:
    - Ejecuta `npm run lint` y `npm run build` y confirma 0 errores.
-5. **Equipo de subagentes locales** (`.agents/plugins/meser-mobile-team/agents/`): En sesiones aisladas de `MeserMobile`, actúa como Orquestador y escala cuando convenga a `mobile-dev` (`inherit`, o `flash` en ajustes simples), `mobile-qa` (`flash`) y `mobile-docs` (`flash_lite`).
+5. **Equipo de subagentes locales** (`.agents/plugins/meser-mobile-team/agents/`): En sesiones aisladas de `MeserMobile`, actúa como Orquestador y escala cuando convenga a `mobile-negocio` (`inherit`, proactivo en features/flujos/UX), `mobile-dev` (`inherit`, o `flash` en ajustes simples), `mobile-qa` (`flash`) y `mobile-docs` (`flash_lite`).
