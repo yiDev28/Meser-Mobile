@@ -1,7 +1,7 @@
 {
   "name": "mesermobile",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,10 @@
     "preview": "vite preview",
     "android:sync": "npm run build && cap sync android",
     "android:apk": "npm run build && cap sync android && cd android && gradlew.bat assembleDebug",
+    "android:keystore": "node scripts/generate-keystore.mjs",
+    "android:release": "npm run build && cap sync android && node scripts/run-gradle.mjs assembleRelease",
+    "android:aab": "npm run build && cap sync android && node scripts/run-gradle.mjs bundleRelease",
+    "publish:server": "npm run android:release && node scripts/publish-server.mjs",
     "android:install": "npm run build && cap sync android && cd android && gradlew.bat assembleDebug && \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\" install -r android\\app\\build\\outputs\\apk\\debug\\app-debug.apk  "
   },
   "dependencies": {

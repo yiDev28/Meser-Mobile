@@ -60,8 +60,21 @@ function isConnectionInfo(x: unknown): x is {
   hostname?: string;
   clientId?: string | null;
   clientName?: string | null;
+  terminalMode?: string | null;
+  duplicateBlocked?: boolean;
 } {
   return !!x && typeof (x as { host?: unknown }).host === "string";
+}
+
+function isActivePrimaryServer(info: {
+  terminalMode?: string | null;
+  duplicateBlocked?: boolean;
+}): boolean {
+  if (info.duplicateBlocked === true) return false;
+  if (typeof info.terminalMode === "string" && info.terminalMode.trim() !== "") {
+    return info.terminalMode.trim().toUpperCase() === "SERVER";
+  }
+  return true;
 }
 
 export async function discoverServer(
@@ -103,7 +116,7 @@ export async function discoverServer(
         if (res.ok && !guard.signal.aborted && found === null) {
           try {
             const body = (await res.json()) as { code?: number; data?: unknown };
-            if (body.code === 0 && isConnectionInfo(body.data)) {
+            if (body.code === 0 && isConnectionInfo(body.data) && isActivePrimaryServer(body.data)) {
               found = {
                 host: target,
                 port: DISCOVERY_PORT,

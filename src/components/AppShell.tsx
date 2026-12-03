@@ -14,6 +14,7 @@ import {
   type PendingOrder,
 } from "../lib/cache";
 import { notifyOrderReady, requestNotificationPermissions, startOrderListener } from "../lib/notify";
+import { APP_VERSION, checkForMobileUpdate, type MobileUpdateInfo } from "../lib/updates";
 import { BottomNav, ServerStatus, Sheet, ThemeSwitcher, TopBar, type PrimaryAction } from "./kit";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { registerPlugin } from "@capacitor/core";
@@ -22,6 +23,7 @@ import { Button } from "./ui";
 import {
   ArrowBackIcon,
   CloseIcon,
+  DownloadIcon,
   ListIcon,
   LogoutIcon,
   MoonIcon,
@@ -59,6 +61,7 @@ export default function AppShell() {
   const [lastSync, setLastSync] = useState<Date | null>(null);
   const [online, setOnline] = useState<"online" | "offline" | "connecting">("online");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<MobileUpdateInfo | null>(null);
   const [primary, setPrimary] = useState<PrimaryAction | null>(null);
   const [detailSignal, setDetailSignal] = useState<{ orderId: string; nonce: number } | null>(null);
   const [catalogSignal, setCatalogSignal] = useState<{ kind: "tables" | "full"; nonce: number } | null>(null);
@@ -168,6 +171,16 @@ export default function AppShell() {
       if (timerRef.current !== null) window.clearInterval(timerRef.current);
     };
   }, [load, tick]);
+
+  useEffect(() => {
+    let alive = true;
+    void checkForMobileUpdate().then((info) => {
+      if (alive && info) setAvailableUpdate(info);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     const openOrder = (data: Record<string, unknown> | undefined) => {
@@ -424,7 +437,7 @@ export default function AppShell() {
       <BottomNav
         tabs={[
           { id: "orders", label: "Órdenes", icon: ListIcon, badge: pending.length },
-          { id: "profile", label: "Perfil", icon: PersonIcon },
+          { id: "profile", label: "Perfil", icon: PersonIcon, badge: availableUpdate ? 1 : 0 },
         ]}
         active={isOrders ? "orders" : undefined}
         onSelect={(id) => {
@@ -468,12 +481,38 @@ export default function AppShell() {
           <ThemeSwitcher />
         </div>
 
+        {availableUpdate && (
+          <div className="mt-4 p-3.5 rounded-[12px] bg-surface-subtle border border-divider">
+            <p className="text-sm font-extrabold text-ink">
+              Nueva versión v{availableUpdate.version} disponible
+            </p>
+            <p className="text-xs text-ink-secondary mt-0.5 tabular-nums">
+              {availableUpdate.size
+                ? `Tamaño aproximado: ${(availableUpdate.size / (1024 * 1024)).toFixed(1)} MB`
+                : "Descarga el instalador actualizado sin perder tu configuración."}
+            </p>
+            <a
+              href={availableUpdate.downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] m-brand-gradient text-sm font-bold"
+            >
+              <DownloadIcon className="w-4 h-4" />
+              Descargar actualización
+            </a>
+          </div>
+        )}
+
         <div className="mt-5">
           <Button full variant="danger" onClick={logout}>
             <LogoutIcon className="w-5 h-5" />
             Cerrar sesión
           </Button>
         </div>
+
+        <p className="mt-4 text-center text-xs text-ink-muted tabular-nums">
+          Meser Mobile v{APP_VERSION}
+        </p>
       </Sheet>
     </div>
   );

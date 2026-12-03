@@ -102,11 +102,11 @@ export class ApiClient {
     }
 
     if (res.status === 401 || res.status === 403) {
-      throw new ApiError(payload.msg || "No autorizado", res.status);
+      throw new ApiError(payload.msg || payload.error || "No autorizado", res.status);
     }
 
     if (!res.ok) {
-      throw new ApiError(payload.msg || `Error ${res.status}`, res.status);
+      throw new ApiError(payload.msg || payload.error || `Error ${res.status}`, res.status);
     }
 
     return payload;

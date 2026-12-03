@@ -13,6 +13,7 @@ import {
   Clock,
   CloudOff,
   ConciergeBell,
+  Download,
   FileCheck2,
   FileText,
   Home,
@@ -64,6 +65,9 @@ export function CloseIcon({ strokeWidth = 2, ...props }: LucideProps) {
 }
 export function DeleteIcon({ strokeWidth = 2, ...props }: LucideProps) {
   return <Trash2 strokeWidth={strokeWidth} {...props} />;
+}
+export function DownloadIcon({ strokeWidth = 2, ...props }: LucideProps) {
+  return <Download strokeWidth={strokeWidth} {...props} />;
 }
 export function ChevronDownIcon({ strokeWidth = 2, ...props }: LucideProps) {
   return <ChevronDown strokeWidth={strokeWidth} {...props} />;

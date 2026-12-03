@@ -157,3 +157,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Android release signing secrets
+*.jks
+*.keystore
+keystore.properties

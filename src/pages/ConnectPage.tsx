@@ -63,6 +63,16 @@ export default function ConnectPage() {
     try {
       const api = tryConnect(host, port);
       const info = await api.getInfo();
+      if (info.duplicateBlocked) {
+        throw new ApiError(
+          "Este equipo está bloqueado por conflicto de Caja Principal duplicada. Revisa MeserDesktop."
+        );
+      }
+      if (info.terminalMode && info.terminalMode.trim().toUpperCase() !== "SERVER") {
+        throw new ApiError(
+          `Esta IP corresponde a una caja auxiliar (${info.terminalName || "Cliente"}). Conéctate a la Caja Principal.`
+        );
+      }
       if (!info.clientId) {
         throw new ApiError(
           `Conectado a ${info.hosts.join(", ")} pero el sistema aún no registra un cliente en esta PC.`
