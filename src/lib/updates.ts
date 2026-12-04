@@ -1,12 +1,24 @@
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
+
 export const APP_VERSION = __APP_VERSION__;
 
-const LATEST_MANIFEST_URL = "https://meser-updates.yiduard.dev/meser-mobile/latest.json";
-const DEFAULT_DOWNLOAD_URL = "https://meser-updates.yiduard.dev/meser-mobile/Meser-Mobile.apk";
+const UPDATES_BASE_URL = "https://meser-updates.yiduard.dev/meser-mobile";
+const LATEST_MANIFEST_URL = `${UPDATES_BASE_URL}/latest.json`;
+const DEFAULT_DOWNLOAD_URL = `${UPDATES_BASE_URL}/Meser-Mobile.apk`;
 
 export interface MobileUpdateInfo {
   version: string;
   downloadUrl: string;
   size?: number;
+  sha256?: string;
+}
+
+interface RawManifest {
+  version?: unknown;
+  apkFile?: unknown;
+  downloadUrl?: unknown;
+  size?: unknown;
+  sha256?: unknown;
 }
 
 function parseSemver(version: string): [number, number, number] {
@@ -26,35 +38,58 @@ export function isNewerVersion(remote: string, current: string): boolean {
   return rPat > cPat;
 }
 
-export async function checkForMobileUpdate(): Promise<MobileUpdateInfo | null> {
+async function fetchManifest(): Promise<RawManifest | null> {
+  const url = `${LATEST_MANIFEST_URL}?t=${Date.now()}`;
+
+  if (Capacitor.isNativePlatform()) {
+    const res = await CapacitorHttp.get({
+      url,
+      connectTimeout: 4000,
+      readTimeout: 4000,
+      headers: { "Cache-Control": "no-cache" },
+    });
+    if (res.status < 200 || res.status >= 300) return null;
+    if (typeof res.data === "string") {
+      return JSON.parse(res.data) as RawManifest;
+    }
+    return (res.data ?? null) as RawManifest | null;
+  }
+
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 4000);
   try {
-    const res = await fetch(`${LATEST_MANIFEST_URL}?t=${Date.now()}`, {
+    const res = await fetch(url, {
       cache: "no-store",
       signal: controller.signal,
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as {
-      version?: unknown;
-      downloadUrl?: unknown;
-      size?: unknown;
-    };
-    if (typeof data.version !== "string" || !isNewerVersion(data.version, APP_VERSION)) {
+    return (await res.json()) as RawManifest;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+export async function checkForMobileUpdate(): Promise<MobileUpdateInfo | null> {
+  try {
+    const data = await fetchManifest();
+    if (!data || typeof data.version !== "string" || !isNewerVersion(data.version, APP_VERSION)) {
       return null;
     }
+    const versionedFallback =
+      typeof data.apkFile === "string" && data.apkFile.endsWith(".apk")
+        ? `${UPDATES_BASE_URL}/${encodeURIComponent(data.apkFile)}`
+        : DEFAULT_DOWNLOAD_URL;
     const downloadUrl =
       typeof data.downloadUrl === "string" && data.downloadUrl.startsWith("https://")
         ? data.downloadUrl
-        : DEFAULT_DOWNLOAD_URL;
+        : versionedFallback;
     return {
       version: data.version,
       downloadUrl,
       size: typeof data.size === "number" ? data.size : undefined,
+      sha256: typeof data.sha256 === "string" ? data.sha256 : undefined,
     };
   } catch {
     return null;
-  } finally {
-    window.clearTimeout(timeoutId);
   }
 }

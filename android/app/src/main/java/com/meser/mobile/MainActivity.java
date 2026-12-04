@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(NetworkInfoPlugin.class);
     registerPlugin(InsetsPlugin.class);
     registerPlugin(NotificationTapPlugin.class);
+    registerPlugin(ApkUpdaterPlugin.class);
     super.onCreate(savedInstanceState);
     WebView webView = getBridge() != null ? getBridge().getWebView() : null;
     if (webView != null) {

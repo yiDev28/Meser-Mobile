@@ -32,7 +32,7 @@ const manifest = {
   version,
   versionCode,
   apkFile: apkFileName,
-  downloadUrl: 'https://meser-updates.yiduard.dev/meser-mobile/Meser-Mobile.apk',
+  downloadUrl: `https://meser-updates.yiduard.dev/meser-mobile/${apkFileName}`,
   size,
   sha256,
   releasedAt: new Date().toISOString(),

@@ -15,7 +15,15 @@ import {
 } from "../lib/cache";
 import { notifyOrderReady, requestNotificationPermissions, startOrderListener } from "../lib/notify";
 import { APP_VERSION, checkForMobileUpdate, type MobileUpdateInfo } from "../lib/updates";
+import {
+  canUseNativeApkUpdater,
+  downloadUpdateApk,
+  installDownloadedApk,
+  isUpdateApkReady,
+  onApkDownloadProgress,
+} from "../plugins/apkUpdater";
 import { BottomNav, ServerStatus, Sheet, ThemeSwitcher, TopBar, type PrimaryAction } from "./kit";
+import { App as CapApp } from "@capacitor/app";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { registerPlugin } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
@@ -62,6 +70,13 @@ export default function AppShell() {
   const [online, setOnline] = useState<"online" | "offline" | "connecting">("online");
   const [menuOpen, setMenuOpen] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<MobileUpdateInfo | null>(null);
+  const [updateStage, setUpdateStage] = useState<"idle" | "downloading" | "ready" | "error">("idle");
+  const [updateProgress, setUpdateProgress] = useState(0);
+  const [updateMessage, setUpdateMessage] = useState("");
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [upToDateHint, setUpToDateHint] = useState(false);
+  const lastUpdateCheckRef = useRef(0);
+  const downloadingVersionRef = useRef<string | null>(null);
   const [primary, setPrimary] = useState<PrimaryAction | null>(null);
   const [detailSignal, setDetailSignal] = useState<{ orderId: string; nonce: number } | null>(null);
   const [catalogSignal, setCatalogSignal] = useState<{ kind: "tables" | "full"; nonce: number } | null>(null);
@@ -172,15 +187,93 @@ export default function AppShell() {
     };
   }, [load, tick]);
 
+  const startBackgroundDownload = useCallback(async (info: MobileUpdateInfo) => {
+    if (!canUseNativeApkUpdater()) return;
+    if (downloadingVersionRef.current === info.version) return;
+
+    const alreadyReady = await isUpdateApkReady(info.version, info.sha256);
+    if (alreadyReady) {
+      setUpdateStage("ready");
+      setUpdateProgress(100);
+      setUpdateMessage("");
+      return;
+    }
+
+    downloadingVersionRef.current = info.version;
+    setUpdateStage("downloading");
+    setUpdateProgress(0);
+    setUpdateMessage("");
+    try {
+      const status = await downloadUpdateApk(info.downloadUrl, info.version, info.sha256);
+      if (status === "ready") {
+        setUpdateStage("ready");
+        setUpdateProgress(100);
+      }
+    } catch {
+      setUpdateStage("error");
+      setUpdateMessage("No se pudo descargar. Revisa tu conexión a internet.");
+    } finally {
+      downloadingVersionRef.current = null;
+    }
+  }, []);
+
+  const runUpdateCheck = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastUpdateCheckRef.current < 5 * 60 * 1000) return;
+    lastUpdateCheckRef.current = now;
+    if (force) {
+      setCheckingUpdate(true);
+      setUpToDateHint(false);
+    }
+    try {
+      const info = await checkForMobileUpdate();
+      setAvailableUpdate(info);
+      if (info) {
+        void startBackgroundDownload(info);
+      } else if (force) {
+        setUpToDateHint(true);
+      }
+    } finally {
+      if (force) setCheckingUpdate(false);
+    }
+  }, [startBackgroundDownload]);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!availableUpdate) return;
+    if (!canUseNativeApkUpdater()) {
+      window.open(availableUpdate.downloadUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    setUpdateMessage("");
+    try {
+      const status = await installDownloadedApk(availableUpdate.version);
+      if (status === "permission_required") {
+        setUpdateMessage("Activa 'Permitir desde esta fuente' y vuelve a tocar Instalar.");
+      }
+    } catch {
+      setUpdateStage("error");
+      setUpdateMessage("No se pudo abrir el instalador. Intenta descargar nuevamente.");
+    }
+  }, [availableUpdate]);
+
   useEffect(() => {
-    let alive = true;
-    void checkForMobileUpdate().then((info) => {
-      if (alive && info) setAvailableUpdate(info);
+    const progressHandle = onApkDownloadProgress((pct) => {
+      setUpdateProgress(pct);
+    });
+    void runUpdateCheck(true);
+    const sub = CapApp.addListener("appStateChange", ({ isActive }) => {
+      if (isActive) void runUpdateCheck(false);
     });
     return () => {
-      alive = false;
+      void sub.then((handle) => handle.remove());
+      if (progressHandle) void progressHandle.then((handle) => handle.remove());
     };
-  }, []);
+  }, [runUpdateCheck]);
+
+  useEffect(() => {
+    if (menuOpen) void runUpdateCheck(false);
+    else setUpToDateHint(false);
+  }, [menuOpen, runUpdateCheck]);
 
   useEffect(() => {
     const openOrder = (data: Record<string, unknown> | undefined) => {
@@ -484,22 +577,48 @@ export default function AppShell() {
         {availableUpdate && (
           <div className="mt-4 p-3.5 rounded-[12px] bg-surface-subtle border border-divider">
             <p className="text-sm font-extrabold text-ink">
-              Nueva versión v{availableUpdate.version} disponible
+              {updateStage === "ready"
+                ? `Actualización v${availableUpdate.version} lista`
+                : `Nueva versión v${availableUpdate.version} disponible`}
             </p>
             <p className="text-xs text-ink-secondary mt-0.5 tabular-nums">
-              {availableUpdate.size
-                ? `Tamaño aproximado: ${(availableUpdate.size / (1024 * 1024)).toFixed(1)} MB`
-                : "Descarga el instalador actualizado sin perder tu configuración."}
+              {updateStage === "downloading"
+                ? `Descargando en segundo plano… ${updateProgress}%`
+                : updateMessage
+                  ? updateMessage
+                  : updateStage === "ready"
+                    ? "Descargada y verificada. Toca para actualizar sin perder tu configuración."
+                    : availableUpdate.size
+                      ? `Tamaño aproximado: ${(availableUpdate.size / (1024 * 1024)).toFixed(1)} MB`
+                      : "Descarga el instalador actualizado sin perder tu configuración."}
             </p>
-            <a
-              href={availableUpdate.downloadUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] m-brand-gradient text-sm font-bold"
-            >
-              <DownloadIcon className="w-4 h-4" />
-              Descargar actualización
-            </a>
+
+            {updateStage === "downloading" ? (
+              <div className="mt-3 h-2 w-full rounded-full bg-divider overflow-hidden">
+                <div
+                  className="h-full m-brand-gradient transition-all duration-200"
+                  style={{ width: `${Math.max(6, updateProgress)}%` }}
+                />
+              </div>
+            ) : updateStage === "error" && canUseNativeApkUpdater() ? (
+              <button
+                type="button"
+                onClick={() => void startBackgroundDownload(availableUpdate)}
+                className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] m-brand-gradient text-sm font-bold"
+              >
+                <DownloadIcon className="w-4 h-4" />
+                Reintentar descarga
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleInstallUpdate()}
+                className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] m-brand-gradient text-sm font-bold"
+              >
+                <DownloadIcon className="w-4 h-4" />
+                {updateStage === "ready" ? `Instalar v${availableUpdate.version}` : "Descargar actualización"}
+              </button>
+            )}
           </div>
         )}
 
@@ -510,9 +629,26 @@ export default function AppShell() {
           </Button>
         </div>
 
-        <p className="mt-4 text-center text-xs text-ink-muted tabular-nums">
-          Meser Mobile v{APP_VERSION}
-        </p>
+        <div className="mt-4 flex items-center justify-center gap-2 text-xs text-ink-muted tabular-nums">
+          <span>Meser Mobile v{APP_VERSION}</span>
+          {!availableUpdate && (
+            <>
+              <span aria-hidden="true">&middot;</span>
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={() => void runUpdateCheck(true)}
+                className="font-semibold text-ink-secondary hover:text-ink underline underline-offset-2 disabled:opacity-50"
+              >
+                {checkingUpdate
+                  ? "Buscando..."
+                  : upToDateHint
+                    ? "Al día"
+                    : "Buscar actualización"}
+              </button>
+            </>
+          )}
+        </div>
       </Sheet>
     </div>
   );
