@@ -1,0 +1,6 @@
+{
+  "name": "meser-mobile-team",
+  "displayName": "MeserMobile Team",
+  "version": "1.0.0",
+  "description": "Equipo autónomo de subagentes para sesiones dedicadas a MeserMobile (mobile-dev, mobile-qa, mobile-docs)."
+}

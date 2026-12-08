@@ -1,0 +1,321 @@
+@import "tailwindcss";
+@import "./styles/meser-tokens.css";
+
+@theme {
+  /* Breakpoints propios por clase de dispositivo (los de Tailwind no encajan:
+     una tablet 2000x1200 @2.0 da 600dp en vertical y 1000dp en horizontal,
+     justo por debajo de sm: 640 y lg: 1024). */
+  --breakpoint-tab: 600px;
+  --breakpoint-wide: 900px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  height: calc(var(--vvh, 1vh) * 100);
+}
+
+body {
+  margin: 0;
+  background-color: var(--meser-canvas);
+  background-image: var(--meser-canvas-glow);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: cover;
+  color: var(--meser-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@layer components {
+  :root {
+    --safe-top: 0px;
+    --safe-bottom: 0px;
+    --keyboard-height: 0px;
+  }
+
+  /* El teclado se dibuja encima del WebView (windowSoftInputMode=adjustNothing),
+     así que el WebView no se redimensiona. main.tsx mide el teclado y desplaza
+     el scroll del input enfocado para que quede por encima de él.
+     Este scroll-padding es la red de seguridad para scrolls nativos. */
+  .kb-open main {
+    scroll-padding-bottom: calc(var(--keyboard-height) + 24px);
+  }
+
+  /* Ocultar BottomNav y CTA fijo cuando el teclado está abierto */
+  .kb-open nav.fixed.bottom-0 {
+    transform: translateY(100%);
+    transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .kb-open [data-bottom-cta] {
+    transform: translateY(100%);
+    transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .pb-safe {
+    padding-bottom: max(var(--safe-bottom), env(safe-area-inset-bottom)) !important;
+  }
+
+  /* Ancho del "shell" de la app. Header, contenido y nav comparten este ancho
+     para que queden alineados entre sí en tablet (si no, el título queda a
+     1200px del estado y la nav flota de 448px en el medio). */
+  .app-width {
+    width: 100%;
+    max-width: 56rem;
+    margin-inline: auto;
+  }
+
+  @media (min-width: 900px) {
+    .app-width {
+      max-width: 64rem;
+    }
+  }
+
+  .safe-top {
+    padding-top: max(var(--safe-top), env(safe-area-inset-top)) !important;
+  }
+
+  .safe-top-compact {
+    padding-top: min(calc(var(--safe-top) * 0.55 + 8px), 60px) !important;
+  }
+
+  .safe-bottom {
+    padding-bottom: max(var(--safe-bottom), env(safe-area-inset-bottom)) !important;
+  }
+
+  /* --topbar-h y --steps-h los miden AppShell y NewOrderPage con ResizeObserver.
+     offsetHeight del TopBar ya incluye su padding de safe area, así que no
+     hay que volver a sumarlo. El fallback replica el cálculo anterior. */
+  .topbar-offset {
+    padding-top: var(--topbar-h, calc(min(calc(var(--safe-top) * 0.55 + 8px), 60px) + 58px));
+  }
+
+  .meser-card,
+  .m-card {
+    background: var(--meser-glass-card-bg);
+    backdrop-filter: var(--meser-glass-card-filter);
+    -webkit-backdrop-filter: var(--meser-glass-card-filter);
+    border: 1px solid var(--meser-glass-card-border);
+    border-radius: var(--meser-radius-card);
+    box-shadow: var(--meser-glass-card-shadow);
+  }
+
+  .m-card-elevated {
+    background: var(--meser-glass-card-bg);
+    backdrop-filter: var(--meser-glass-card-filter);
+    -webkit-backdrop-filter: var(--meser-glass-card-filter);
+    border: 1px solid var(--meser-glass-card-border);
+    border-radius: var(--meser-radius-card);
+    box-shadow: var(--meser-shadow-elevated), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .m-shell-brand {
+    background: var(--meser-shell-bg);
+    color: var(--meser-shell-ink);
+    border-bottom: 1px solid var(--meser-shell-divider);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+  }
+
+  .m-glass-nav {
+    background: var(--meser-glass-nav-bg);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+    border-top: 1px solid var(--meser-glass-nav-border);
+    box-shadow: 0 -6px 20px -8px rgba(33, 18, 13, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .m-glass-sheet {
+    background: var(--meser-glass-sheet-bg);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    border-top: 1px solid var(--meser-glass-card-border);
+    box-shadow: var(--meser-shadow-elevated), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .m-brand-gradient {
+    background-image: var(--meser-brand-gradient);
+    color: #ffffff;
+  }
+
+  .m-brand-gradient:hover {
+    background-image: var(--meser-brand-gradient-hover);
+  }
+
+  .m-btn {
+    @apply inline-flex items-center justify-center gap-2 font-bold rounded-[10px] transition-all duration-150 active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none select-none cursor-pointer;
+  }
+
+  .m-btn-primary {
+    background-image: var(--meser-brand-gradient);
+    color: #ffffff;
+    box-shadow: var(--meser-shadow-card);
+  }
+
+  .m-btn-primary:hover {
+    background-image: var(--meser-brand-gradient-hover);
+  }
+
+  .m-btn-neutral {
+    background-color: var(--meser-neutral-btn);
+    color: var(--meser-neutral-btn-ink);
+    box-shadow: var(--meser-shadow-card);
+  }
+
+  .m-btn-neutral:hover {
+    background-color: var(--meser-neutral-btn-hover);
+  }
+
+  .m-btn-secondary,
+  .m-btn-outline {
+    background-color: var(--meser-surface-subtle);
+    color: var(--meser-ink);
+  }
+
+  .m-btn-secondary:hover,
+  .m-btn-outline:hover {
+    background-color: var(--meser-surface-hover);
+  }
+
+  .m-btn-ghost {
+    background-color: transparent;
+    color: var(--meser-ink-secondary);
+  }
+
+  .m-btn-ghost:hover {
+    background-color: var(--meser-surface-subtle);
+  }
+
+  .m-btn-danger {
+    background-color: #b91c1c;
+    color: #ffffff;
+    box-shadow: var(--meser-shadow-card);
+  }
+
+  .m-btn-danger:hover {
+    background-color: #991b1b;
+  }
+}
+
+@keyframes meser-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes meser-slide-up {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes meser-slide-up-modal {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.animate-fade {
+  animation: meser-fade 0.18s ease-out;
+}
+
+.animate-slide-up {
+  animation: meser-slide-up 0.22s ease-out;
+}
+
+.animate-sheet-up {
+  animation: meser-slide-up-modal 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+html.barcode-scanner-active {
+  background: transparent !important;
+}
+
+body.barcode-scanner-active {
+  background: transparent !important;
+}
+
+body.barcode-scanner-active #root {
+  visibility: hidden;
+}
+
+body.barcode-scanner-active #scan-frame {
+  visibility: visible;
+  background: transparent;
+  animation: meser-fade 0.18s ease-out;
+}
+
+@keyframes meser-scan-line {
+  0% {
+    transform: translateY(-4.5rem);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(4.5rem);
+    opacity: 0;
+  }
+}
+
+@keyframes meser-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 var(--meser-brand);
+  }
+  50% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
+.animate-scan-line {
+  animation: meser-scan-line 2s ease-in-out infinite;
+}
+
+.pulse {
+  animation: meser-pulse 1.5s infinite;
+}
+
+.sticky-stepper {
+  position: sticky;
+  top: calc(var(--safe-top-compact) + 8px);
+  z-index: 20;
+  background-color: var(--meser-canvas);
+  padding-bottom: 8px;
+  margin: 0 -16px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.sticky-stepper header {
+  margin-bottom: 0;
+}
