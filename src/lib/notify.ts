@@ -31,7 +31,8 @@ export function startOrderListener(
   host: string,
   port: number,
   token: string,
-  onEvent: (event: OrderReadyEvent) => void
+  onEvent: (event: OrderReadyEvent) => void,
+  onError?: () => void
 ): () => void {
   const es = new EventSource(
     `http://${host}:${port}/api/orders/events?token=${encodeURIComponent(token)}`
@@ -47,7 +48,7 @@ export function startOrderListener(
     }
   };
   es.onerror = () => {
-    // EventSource reintenta solo
+    onError?.();
   };
   return () => es.close();
 }

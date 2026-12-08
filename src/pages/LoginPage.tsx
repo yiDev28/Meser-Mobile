@@ -7,7 +7,7 @@ import { getLastUser, saveLastUser } from "../lib/storage";
 import { LockIcon, LoginIcon, PersonIcon } from "../components/icons";
 
 export default function LoginPage() {
-  const { connection, session, api, doLogin, navigate, disconnect, ready } = useAuth();
+  const { connection, session, api, doLogin, navigate, disconnect, ready, rediscovering } = useAuth();
   const [username, setUsername] = useState("");
   const [secret, setSecret] = useState("");
   const [mode, setMode] = useState<"pin" | "password">("pin");
@@ -82,7 +82,7 @@ export default function LoginPage() {
                   {connection?.clientName || "Meser"}
                 </h1>
                 <div className="mt-1.5">
-                  <ServerStatus state={serverState} onDark />
+                  <ServerStatus state={rediscovering ? "connecting" : serverState} onDark />
                 </div>
               </div>
             </div>

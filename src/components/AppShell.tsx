@@ -59,7 +59,7 @@ export interface HeaderInfo {
 }
 
 export default function AppShell() {
-  const { screen, navigate, session, connection, api, logout } = useAuth();
+  const { screen, navigate, session, connection, api, logout, rediscovering, rediscoverServer } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
 
   const [orders, setOrders] = useState<OrderDTO[]>([]);
@@ -181,11 +181,12 @@ export default function AppShell() {
 
   useEffect(() => {
     void load();
+    void flushPending(true);
     timerRef.current = window.setInterval(() => void tick(), 15000);
     return () => {
       if (timerRef.current !== null) window.clearInterval(timerRef.current);
     };
-  }, [load, tick]);
+  }, [load, flushPending, tick]);
 
   const startBackgroundDownload = useCallback(async (info: MobileUpdateInfo) => {
     if (!canUseNativeApkUpdater()) return;
@@ -262,13 +263,17 @@ export default function AppShell() {
     });
     void runUpdateCheck(true);
     const sub = CapApp.addListener("appStateChange", ({ isActive }) => {
-      if (isActive) void runUpdateCheck(false);
+      if (isActive) {
+        void runUpdateCheck(false);
+        void load();
+        void flushPending(true);
+      }
     });
     return () => {
       void sub.then((handle) => handle.remove());
       if (progressHandle) void progressHandle.then((handle) => handle.remove());
     };
-  }, [runUpdateCheck]);
+  }, [runUpdateCheck, load, flushPending]);
 
   useEffect(() => {
     if (menuOpen) void runUpdateCheck(false);
@@ -309,31 +314,40 @@ export default function AppShell() {
       vibration: true,
       importance: 4,
     });
-    const close = startOrderListener(connection.host, connection.port, session.token, (event) => {
-      if (event.status === "READY" && event.scope !== "item" && event.orderId) {
-        const ready = orders.filter((o) => o.orderStatus?.paramStatus === "READY");
-        const badge = ready.some((o) => o.id === event.orderId) ? ready.length : ready.length + 1;
-        void notifyOrderReady(event, badge);
-      }
-      if (event.orderId) {
-        const orderId = event.orderId;
-        setDetailSignal((prev) => ({ orderId, nonce: (prev?.nonce ?? 0) + 1 }));
-        void load();
-      }
-      if (event.tableChanged || event.type === "tables-updated") {
-        setCatalogSignal((prev) => ({ kind: "tables", nonce: (prev?.nonce ?? 0) + 1 }));
-        if (api) {
-          void api
-            .getTables()
-            .then((freshTables) => saveCachedTables(freshTables))
-            .catch(() => undefined);
+    const close = startOrderListener(
+      connection.host,
+      connection.port,
+      session.token,
+      (event) => {
+        if (event.status === "READY" && event.scope !== "item" && event.orderId) {
+          const ready = orders.filter((o) => o.orderStatus?.paramStatus === "READY");
+          const badge = ready.some((o) => o.id === event.orderId) ? ready.length : ready.length + 1;
+          void notifyOrderReady(event, badge);
         }
-      } else if (event.type === "catalog-updated") {
-        setCatalogSignal((prev) => ({ kind: "full", nonce: (prev?.nonce ?? 0) + 1 }));
+        if (event.orderId) {
+          const orderId = event.orderId;
+          setDetailSignal((prev) => ({ orderId, nonce: (prev?.nonce ?? 0) + 1 }));
+          void load();
+        }
+        if (event.tableChanged || event.type === "tables-updated") {
+          setCatalogSignal((prev) => ({ kind: "tables", nonce: (prev?.nonce ?? 0) + 1 }));
+          if (api) {
+            void api
+              .getTables()
+              .then((freshTables) => saveCachedTables(freshTables))
+              .catch(() => undefined);
+          }
+        } else if (event.type === "catalog-updated") {
+          setCatalogSignal((prev) => ({ kind: "full", nonce: (prev?.nonce ?? 0) + 1 }));
+        }
+      },
+      () => {
+        setOnline("offline");
+        void rediscoverServer(false);
       }
-    });
+    );
     return close;
-  }, [connection?.host, connection?.port, session?.token, load, orders, api]);
+  }, [connection?.host, connection?.port, session?.token, load, orders, api, rediscoverServer]);
 
   const removePending = useCallback(
     async (localId: string) => {
@@ -385,12 +399,12 @@ export default function AppShell() {
       title: connection?.clientName || "Meser",
       subtitle: (
         <>
-          <ServerStatus state={online} onDark />
+          <ServerStatus state={rediscovering ? "connecting" : online} onDark />
           {syncText && <span className="text-xs text-shell-muted tabular-nums">{syncText}</span>}
         </>
       ),
     });
-  }, [isOrders, connection, lastSync, online]);
+  }, [isOrders, connection, lastSync, online, rediscovering]);
 
   // Valores por defecto mientras la página monta; las páginas los pisan después.
   useEffect(() => {
@@ -422,7 +436,7 @@ export default function AppShell() {
 
   const right = (
     <div className="flex items-center gap-1">
-      {!isOrders && <ServerStatus state={online} onDark />}
+      {!isOrders && <ServerStatus state={rediscovering ? "connecting" : online} onDark />}
       {isOrders && (
         <>
           <button
@@ -564,7 +578,7 @@ export default function AppShell() {
             <p className="font-extrabold text-ink truncate">{session?.name || session?.username}</p>
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               <span className="text-xs text-ink-muted truncate">@{session?.username}</span>
-              <ServerStatus state={online} />
+              <ServerStatus state={rediscovering ? "connecting" : online} />
             </div>
           </div>
         </div>

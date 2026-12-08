@@ -11,7 +11,7 @@ import type {
   ValidateClientData,
 } from "./types";
 
-const TIMEOUT_MS = 30000;
+const TIMEOUT_MS = 8000;
 export const TABLE_OCCUPIED_CODE = 409;
 
 export class ApiError extends Error {
@@ -50,12 +50,24 @@ export function imageUrl(baseUrl: string, path: string | null | undefined): stri
   return `${baseUrl}/${path.replace(/^\//, "")}`;
 }
 
+export type NetworkFailureHandler = (failedBaseUrl: string) => Promise<string | null>;
+
 export class ApiClient {
   private baseUrl: string;
   private token: string | null = null;
+  private onNetworkFailure: NetworkFailureHandler | null = null;
 
-  constructor(baseUrl: string) {
+  constructor(baseUrl: string, onNetworkFailure?: NetworkFailureHandler | null) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.onNetworkFailure = onNetworkFailure ?? null;
+  }
+
+  setBaseUrl(baseUrl: string): void {
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
+  }
+
+  setNetworkFailureHandler(handler: NetworkFailureHandler | null): void {
+    this.onNetworkFailure = handler;
   }
 
   setToken(token: string | null): void {
@@ -66,16 +78,30 @@ export class ApiClient {
     return this.baseUrl;
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<ApiResponse<T>> {
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    allowRediscovery = true
+  ): Promise<ApiResponse<T>> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const attemptBaseUrl = this.baseUrl;
 
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
 
+    const tryRediscoverAndRetry = async (): Promise<ApiResponse<T> | null> => {
+      if (!allowRediscovery || !this.onNetworkFailure) return null;
+      const nextBaseUrl = await this.onNetworkFailure(attemptBaseUrl);
+      if (!nextBaseUrl) return null;
+      this.baseUrl = nextBaseUrl.replace(/\/+$/, "");
+      return this.request<T>(method, path, body, false);
+    };
+
     let res: Response;
     try {
-      res = await fetch(`${this.baseUrl}${path}`, {
+      res = await fetch(`${attemptBaseUrl}${path}`, {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -83,12 +109,19 @@ export class ApiClient {
       });
     } catch (error) {
       clearTimeout(timeout);
+      const retried = await tryRediscoverAndRetry();
+      if (retried) return retried;
       if (error instanceof DOMException && error.name === "AbortError") {
         throw new ApiError("Tiempo de espera agotado. Verifica que el desktop esté encendido.", 0);
       }
       throw new ApiError("No se pudo conectar al servidor. Verifica la IP y la red.", 0);
     }
     clearTimeout(timeout);
+
+    if (res.status === 503) {
+      const retried = await tryRediscoverAndRetry();
+      if (retried) return retried;
+    }
 
     if (res.status === 204) {
       return { code: 0, msg: "OK", data: null };

@@ -62,6 +62,7 @@ export interface ProductCategoryDTO {
   name: string;
   urlImage: string | null;
   imagePath: string | null;
+  sortOrder?: number;
 }
 
 export interface ProductDTO {

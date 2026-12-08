@@ -208,7 +208,9 @@ export default function NewOrderPage({
       const derived = menuData.menuItems
         .map((i) => i.product.productCategory)
         .filter((c, idx, arr) => arr.findIndex((x) => x.id === c.id) === idx);
-      const list = cats && cats.length ? cats : derived;
+      const list = [...(cats && cats.length ? cats : derived)].sort(
+        (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.name.localeCompare(b.name, "es")
+      );
       setCategories(list);
       setActiveCategory((prev) => prev ?? list[0]?.id ?? null);
       applyPopular(menuData.menuItems);
@@ -333,11 +335,14 @@ export default function NewOrderPage({
 
   const visibleItems = useMemo<MenuItemDTO[]>(() => {
     if (!menu) return [];
+    const byName = (a: MenuItemDTO, b: MenuItemDTO) => a.product.name.localeCompare(b.product.name, "es");
     const q = norm(search.trim());
-    if (q !== "") return menu.menuItems.filter((it) => norm(it.product.name).includes(q));
+    if (q !== "") return menu.menuItems.filter((it) => norm(it.product.name).includes(q)).sort(byName);
     if (activeCategory === POPULAR_ID) return popular;
-    if (activeCategory === null) return menu.menuItems;
-    return menu.menuItems.filter((it) => it.product.productCategory.id === activeCategory);
+    if (activeCategory === null) return [...menu.menuItems].sort(byName);
+    return menu.menuItems
+      .filter((it) => it.product.productCategory.id === activeCategory)
+      .sort(byName);
   }, [menu, activeCategory, search, popular]);
 
   const categoryLabel = (cat: ProductCategoryDTO): string => cat.name;

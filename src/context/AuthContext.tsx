@@ -8,7 +8,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ApiClient } from "../lib/api";
+import { ApiClient, buildBaseUrl } from "../lib/api";
+import { discoverServer } from "../lib/discovery";
 import {
   clearSession,
   getConnection,
@@ -35,6 +36,8 @@ interface AuthContextValue {
   screen: Screen;
   navigate: (screen: Screen) => void;
   ready: boolean;
+  rediscovering: boolean;
+  rediscoverServer: (force?: boolean) => Promise<StoredConnection | null>;
   connect: (conn: StoredConnection) => Promise<void>;
   disconnect: () => void;
   doLogin: (
@@ -62,8 +65,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionUser | null>(null);
   const [screen, setScreen] = useState<Screen>({ name: "home" });
   const [ready, setReady] = useState(false);
+  const [rediscovering, setRediscovering] = useState(false);
   const [notice, setNotice] = useState<AppNotice | null>(null);
   const noticeTimer = useRef<number | null>(null);
+  const connectionRef = useRef<StoredConnection | null>(null);
+  const rediscoveryPromiseRef = useRef<Promise<StoredConnection | null> | null>(null);
+  const lastFailedRediscoveryRef = useRef(0);
+
+  useEffect(() => {
+    connectionRef.current = connection;
+  }, [connection]);
 
   const notify = useCallback((next: AppNotice) => {
     setNotice(next);
@@ -77,10 +88,92 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setNotice(null);
   }, []);
 
+  const rediscoverServer = useCallback(
+    async (force = false): Promise<StoredConnection | null> => {
+      const current = connectionRef.current;
+      if (!current) return null;
+
+      if (rediscoveryPromiseRef.current) {
+        return rediscoveryPromiseRef.current;
+      }
+
+      if (!force && Date.now() - lastFailedRediscoveryRef.current < 8000) {
+        return null;
+      }
+
+      const promise = (async (): Promise<StoredConnection | null> => {
+        setRediscovering(true);
+        try {
+          const found = await discoverServer(undefined, undefined, {
+            expectedClientId: current.clientId || undefined,
+            port: current.port,
+          });
+          if (!found) {
+            lastFailedRediscoveryRef.current = Date.now();
+            return null;
+          }
+
+          lastFailedRediscoveryRef.current = 0;
+          const updated: StoredConnection = {
+            host: found.host,
+            port: found.port,
+            clientId: found.clientId || current.clientId,
+            clientName: found.clientName || current.clientName,
+          };
+
+          const hostChanged = updated.host !== current.host || updated.port !== current.port;
+          if (hostChanged || updated.clientId !== current.clientId || updated.clientName !== current.clientName) {
+            connectionRef.current = updated;
+            await saveConnection(updated);
+            setConnection(updated);
+          }
+
+          if (hostChanged) {
+            notify({
+              type: "info",
+              message: "Reconectado a la caja",
+            });
+          }
+
+          return updated;
+        } catch {
+          lastFailedRediscoveryRef.current = Date.now();
+          return null;
+        } finally {
+          setRediscovering(false);
+          rediscoveryPromiseRef.current = null;
+        }
+      })();
+
+      rediscoveryPromiseRef.current = promise;
+      return promise;
+    },
+    [notify]
+  );
+
+  const handleApiNetworkFailure = useCallback(
+    async (failedBaseUrl: string): Promise<string | null> => {
+      const current = connectionRef.current;
+      if (!current) return null;
+      const currentBase = buildBaseUrl(current.host, current.port);
+      if (currentBase !== failedBaseUrl) {
+        return currentBase;
+      }
+      const discovered = await rediscoverServer(false);
+      if (!discovered) return null;
+      return buildBaseUrl(discovered.host, discovered.port);
+    },
+    [rediscoverServer]
+  );
+
   const api = useMemo<ApiClient | null>(() => {
     if (!connection) return null;
-    return new ApiClient(`http://${connection.host}:${connection.port}/api`);
+    return new ApiClient(buildBaseUrl(connection.host, connection.port));
   }, [connection?.host, connection?.port]);
+
+  useEffect(() => {
+    api?.setNetworkFailureHandler(handleApiNetworkFailure);
+  }, [api, handleApiNetworkFailure]);
 
   useEffect(() => {
     (async () => {
@@ -194,6 +287,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       screen,
       navigate,
       ready,
+      rediscovering,
+      rediscoverServer,
       connect,
       disconnect,
       doLogin,
@@ -204,7 +299,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       notify,
       clearNotice,
     }),
-    [connection, session, api, screen, navigate, ready, connect, disconnect, doLogin, doChangePin, logout, refreshSession, notice, notify, clearNotice]
+    [
+      connection,
+      session,
+      api,
+      screen,
+      navigate,
+      ready,
+      rediscovering,
+      rediscoverServer,
+      connect,
+      disconnect,
+      doLogin,
+      doChangePin,
+      logout,
+      refreshSession,
+      notice,
+      notify,
+      clearNotice,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -17,6 +17,11 @@ export interface DiscoverProgress {
   total: number;
 }
 
+export interface DiscoverOptions {
+  expectedClientId?: string;
+  port?: number;
+}
+
 function fetchWithTimeout(url: string, ms: number, ...signals: (AbortSignal | undefined)[]): Promise<Response> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
@@ -79,12 +84,16 @@ function isActivePrimaryServer(info: {
 
 export async function discoverServer(
   onProgress?: (p: DiscoverProgress) => void,
-  external?: AbortSignal
+  external?: AbortSignal,
+  options?: DiscoverOptions
 ): Promise<DiscoveredServer | null> {
   const net = await getLocalNetworkInfo();
   if (!net.available || !net.ip || net.prefixLength == null) {
     throw new ApiError("No se pudo detectar la red de este dispositivo.");
   }
+
+  const targetPort = options?.port ?? DISCOVERY_PORT;
+  const expectedClientId = options?.expectedClientId?.trim() || "";
 
   const targets = buildTargets(net.ip, net.prefixLength);
   const total = targets.length;
@@ -108,7 +117,7 @@ export async function discoverServer(
       const target = targets[index];
       try {
         const res = await fetchWithTimeout(
-          `http://${target}:${DISCOVERY_PORT}/api/info`,
+          `http://${target}:${targetPort}/api/info`,
           TIMEOUT_MS,
           external,
           guard.signal
@@ -117,13 +126,18 @@ export async function discoverServer(
           try {
             const body = (await res.json()) as { code?: number; data?: unknown };
             if (body.code === 0 && isConnectionInfo(body.data) && isActivePrimaryServer(body.data)) {
-              found = {
-                host: target,
-                port: DISCOVERY_PORT,
-                clientId: body.data.clientId ?? "",
-                clientName: body.data.clientName ?? "",
-              };
-              guard.abort();
+              const foundClientId = String(body.data.clientId ?? "").trim();
+              if (expectedClientId && foundClientId !== expectedClientId) {
+                // Servidor de otro restaurante en la misma red: ignorar
+              } else {
+                found = {
+                  host: target,
+                  port: targetPort,
+                  clientId: foundClientId,
+                  clientName: body.data.clientName ?? "",
+                };
+                guard.abort();
+              }
             }
           } catch {
             // invalid body: ignore
