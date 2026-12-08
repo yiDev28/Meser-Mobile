@@ -177,6 +177,26 @@ export interface CreateOrderItem {
   notes?: string;
 }
 
+export interface WebOrderDraftItemDTO {
+  menuItemId: number;
+  quantity: number;
+  notes?: string;
+}
+
+export interface WebOrderDraftDTO {
+  code: string;
+  ref: string | null;
+  channel: "ONSITE" | "REMOTE";
+  orderType: "ONSITE" | "DELIVERY" | "CARRY";
+  menuId: number;
+  items: WebOrderDraftItemDTO[];
+  notes: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  customerAddress: string | null;
+  expiresAt: string;
+}
+
 export interface CreateOrderDTO {
   customerId: number;
   orderType: number;
@@ -188,6 +208,9 @@ export interface CreateOrderDTO {
   notes?: string;
   userId: number;
   clientRef?: string;
+  qrRefs?: string[];
+  allowDuplicateQr?: boolean;
+  draftCode?: string;
   items: CreateOrderItem[];
 }
 

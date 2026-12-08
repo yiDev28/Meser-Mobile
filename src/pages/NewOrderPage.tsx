@@ -11,8 +11,23 @@ import {
 } from "../lib/cache";
 import { cacheProductImages, hydrateImageCache, imageCandidates } from "../lib/images";
 import { ApiError, TABLE_OCCUPIED_CODE } from "../lib/api";
+import {
+  ORDER_QR_MAX_QTY,
+  combineNotes,
+  findRecentlySentQrRef,
+  parseCustomerOrderQr,
+  recordSentQrRefs,
+  resolveOrderQrItems,
+  type CustomerOrderQrPayload,
+} from "../lib/orderQr";
+import {
+  forceCleanupQrScanner,
+  startQrScan,
+  type QrScanSession,
+} from "../lib/qrScanner";
 import type {
   CartItem,
+  CreateOrderDTO,
   MenuDTO,
   MenuItemDTO,
   OrderTypeDTO,
@@ -33,6 +48,7 @@ import {
   orderTypeColor,
 } from "../components/ui";
 import { Sheet, TableSuggestionSheet, type PrimaryAction } from "../components/kit";
+import { QrScannerOverlay } from "../components/QrScannerOverlay";
 import {
   AddIcon,
   ArrowBackIcon,
@@ -40,6 +56,7 @@ import {
   CheckCircleIcon,
   CloseIcon,
   DeleteIcon,
+  HashIcon,
   InfoIcon,
   LocationIcon,
   LockIcon,
@@ -50,6 +67,7 @@ import {
   OrderTypeIcon,
   PersonIcon,
   PhoneIcon,
+  QrCodeScannerIcon,
   ReceiptIcon,
   RestaurantIcon,
   SearchIcon,
@@ -88,7 +106,7 @@ export default function NewOrderPage({
   active: boolean;
   catalogSignal?: { kind: "tables" | "full"; nonce: number } | null;
 }) {
-  const { api, session, navigate, notify } = useAuth();
+  const { api, connection, session, navigate, notify } = useAuth();
   const { resolvedTheme } = useTheme();
 
   const [step, setStep] = useState(0);
@@ -115,6 +133,19 @@ export default function NewOrderPage({
   const [createdOrderNumber, setCreatedOrderNumber] = useState<number | null>(null);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [detailItem, setDetailItem] = useState<MenuItemDTO | null>(null);
+  const [scanningQr, setScanningQr] = useState(false);
+  const [scannedQrRefs, setScannedQrRefs] = useState<string[]>([]);
+  const [qrWarning, setQrWarning] = useState<string | null>(null);
+  const [duplicateQrPrompt, setDuplicateQrPrompt] = useState<{
+    payload: CustomerOrderQrPayload;
+    orderNumber: number | null;
+  } | null>(null);
+  const [allowDuplicateQr, setAllowDuplicateQr] = useState(false);
+  const [draftCode, setDraftCode] = useState<string | null>(null);
+  const [codeSheetOpen, setCodeSheetOpen] = useState(false);
+  const [codeInput, setCodeInput] = useState("");
+  const [codeLoading, setCodeLoading] = useState(false);
+  const [codeError, setCodeError] = useState("");
   const [tableConflict, setTableConflict] = useState<{
     occupiedName: string;
     locationId?: number | null;
@@ -124,6 +155,7 @@ export default function NewOrderPage({
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const finishTimerRef = useRef<number | null>(null);
+  const scanSessionRef = useRef<QrScanSession | null>(null);
   const lastHeaderTypeRef = useRef<number | null>(null);
   const submittingRef = useRef(false);
   const lastCatalogNonceRef = useRef<number | null>(null);
@@ -146,6 +178,8 @@ export default function NewOrderPage({
         window.clearTimeout(finishTimerRef.current);
         finishTimerRef.current = null;
       }
+      scanSessionRef.current = null;
+      forceCleanupQrScanner();
     };
   }, []);
 
@@ -377,6 +411,260 @@ export default function NewOrderPage({
     setCart((prev) => prev.map((it) => (it.menuItem.id === id ? { ...it, notes: value } : it)));
   }
 
+  const stopQrScan = useCallback(async () => {
+    const activeScan = scanSessionRef.current;
+    scanSessionRef.current = null;
+    if (activeScan) {
+      await activeScan.stop();
+    } else {
+      forceCleanupQrScanner();
+      setScanningQr(false);
+    }
+  }, []);
+
+  function applyScannedOrderQr(payload: CustomerOrderQrPayload, fromDuplicateConfirm = false) {
+    if (scannedQrRefs.includes(payload.r)) {
+      notify({ type: "info", message: "Este QR ya fue escaneado en este pedido." });
+      return;
+    }
+
+    if (!fromDuplicateConfirm) {
+      const recent = findRecentlySentQrRef(payload.r);
+      if (recent) {
+        setDuplicateQrPrompt({ payload, orderNumber: recent.orderNumber });
+        return;
+      }
+    }
+
+    const { matched, unavailableCount } = resolveOrderQrItems(payload, menu);
+    if (matched.length === 0) {
+      const msg = "Ninguno de los productos de este QR está disponible en el menú actual.";
+      setError(msg);
+      notify({ type: "error", message: msg });
+      return;
+    }
+
+    if (fromDuplicateConfirm) {
+      setAllowDuplicateQr(true);
+    }
+
+    setCart((prev) => {
+      const nextCart = [...prev];
+      for (const incoming of matched) {
+        const idx = nextCart.findIndex((it) => it.menuItem.id === incoming.menuItem.id);
+        if (idx === -1) {
+          nextCart.push({ ...incoming });
+        } else {
+          const current = nextCart[idx];
+          nextCart[idx] = {
+            ...current,
+            quantity: current.quantity + incoming.quantity,
+            notes: combineNotes(current.notes, incoming.notes),
+          };
+        }
+      }
+      return nextCart;
+    });
+
+    if (payload.n) {
+      setNotes((prev) => combineNotes(prev, payload.n ?? ""));
+    }
+
+    setScannedQrRefs((prev) => (prev.includes(payload.r) ? prev : [...prev, payload.r]));
+    setError("");
+
+    if (unavailableCount > 0) {
+      setQrWarning(
+        `${unavailableCount} producto(s) del QR ya no están disponibles en el menú actual. Confirma reemplazo con el comensal.`
+      );
+    }
+
+    if (step === 0) {
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+        finishTimerRef.current = null;
+        setSentText(null);
+        setCreatedOrderNumber(null);
+      }
+      const onsiteType = types.find((t) => t.paramType === ORDER_CONST.ONSITE);
+      if (onsiteType) {
+        setChangedType(onsiteType);
+        setSelectedTable(null);
+        setDelivery({ name: "", address: "", phone: "" });
+        setStep(1);
+      } else {
+        if (!changedType && types[0]) {
+          setChangedType(types[0]);
+        }
+        setStep(2);
+      }
+    }
+
+    const addedUnits = matched.reduce((sum, it) => sum + it.quantity, 0);
+    notify({
+      type: "success",
+      message: `${addedUnits} producto(s) cargado(s) desde el QR.`,
+    });
+  }
+
+  async function handleScanOrderQr(): Promise<void> {
+    if (scanningQr || sending) return;
+    setError("");
+    setScanningQr(true);
+    const scanSession = await startQrScan({
+      onScan: (raw) => {
+        const parsed = parseCustomerOrderQr(raw, connection?.clientId ?? undefined);
+        if (!parsed.ok) {
+          setError(parsed.error);
+          notify({ type: "error", message: parsed.error });
+          return;
+        }
+        applyScannedOrderQr(parsed.payload);
+      },
+      onError: (msg) => {
+        setError(msg);
+        notify({ type: "error", message: msg });
+      },
+      onClosed: () => {
+        scanSessionRef.current = null;
+        setScanningQr(false);
+      },
+    });
+    scanSessionRef.current = scanSession;
+  }
+
+  async function handleLookupCode(): Promise<void> {
+    if (codeLoading || sending) return;
+    const normalized = codeInput.trim().toUpperCase();
+    if (!/^[A-HJ-NP-Z2-9]{6}$/.test(normalized)) {
+      setCodeError("Ingresa un código válido de 6 caracteres (sin O, 0, I, 1 ni L).");
+      return;
+    }
+    if (draftCode === normalized) {
+      setCodeError("Este código ya fue cargado en este pedido.");
+      return;
+    }
+    if (!api) {
+      setCodeError("Sin conexión al servidor local.");
+      return;
+    }
+
+    setCodeLoading(true);
+    setCodeError("");
+    try {
+      const draft = await api.lookupWebOrderDraft(normalized);
+
+      if (draft.ref && scannedQrRefs.includes(draft.ref)) {
+        setCodeError("Este pedido ya fue cargado por QR.");
+        return;
+      }
+
+      const menuItems = menu?.menuItems ?? [];
+      const byId = new Map<number, MenuItemDTO>();
+      for (const item of menuItems) {
+        byId.set(item.id, item);
+      }
+
+      const matchedById = new Map<number, CartItem>();
+      let unavailableCount = 0;
+
+      for (const entry of draft.items ?? []) {
+        const posItem = byId.get(entry.menuItemId);
+        const qty = Number.isFinite(entry.quantity) ? Math.trunc(entry.quantity) : 0;
+        if (!posItem || qty < 1) {
+          unavailableCount += 1;
+          continue;
+        }
+        const safeQty = Math.min(qty, ORDER_QR_MAX_QTY);
+        const entryNote = (entry.notes ?? "").trim();
+        const existing = matchedById.get(posItem.id);
+        if (existing) {
+          existing.quantity = Math.min(existing.quantity + safeQty, ORDER_QR_MAX_QTY);
+          existing.notes = combineNotes(existing.notes, entryNote);
+        } else {
+          matchedById.set(posItem.id, {
+            menuItem: posItem,
+            quantity: safeQty,
+            notes: entryNote,
+          });
+        }
+      }
+
+      const matched = Array.from(matchedById.values());
+      if (matched.length === 0) {
+        setCodeError("Ninguno de los productos de este código está disponible en el menú actual.");
+        return;
+      }
+
+      if (finishTimerRef.current !== null) {
+        window.clearTimeout(finishTimerRef.current);
+        finishTimerRef.current = null;
+        setSentText(null);
+        setCreatedOrderNumber(null);
+      }
+
+      const matchedType = types.find((t) => t.paramType === draft.orderType) ?? types[0] ?? null;
+      if (matchedType) {
+        setChangedType(matchedType);
+      }
+      setSelectedTable(null);
+
+      const cleanName = (draft.customerName ?? "").trim();
+      const cleanPhone = (draft.customerPhone ?? "").replace(/\D/g, "").slice(0, 12);
+      const cleanAddress = (draft.customerAddress ?? "").trim();
+      setDelivery({
+        name: cleanName,
+        phone: cleanPhone,
+        address: cleanAddress,
+      });
+
+      setNotes((draft.notes ?? "").trim());
+      setCart(matched);
+      setDraftCode(draft.code);
+      setScannedQrRefs(draft.ref ? [draft.ref] : []);
+      setAllowDuplicateQr(false);
+
+      if (unavailableCount > 0) {
+        setQrWarning(
+          `${unavailableCount} producto(s) del código ya no están disponibles en el menú actual. Confirma con el cliente.`
+        );
+      } else {
+        setQrWarning(null);
+      }
+
+      setError("");
+      setCodeError("");
+      setCodeInput("");
+      setCodeSheetOpen(false);
+
+      const hasValidPhone = /^\d{7,}$/.test(cleanPhone);
+      if (draft.orderType === ORDER_CONST.ONSITE) {
+        setStep(1);
+      } else if (draft.orderType === ORDER_CONST.DELIVERY) {
+        setStep(cleanName && hasValidPhone && cleanAddress ? 2 : 1);
+      } else if (draft.orderType === ORDER_CONST.CARRY) {
+        setStep(cleanName ? 2 : 1);
+      } else {
+        setStep(1);
+      }
+
+      const loadedUnits = matched.reduce((sum, it) => sum + it.quantity, 0);
+      notify({
+        type: "success",
+        message: `Código ${draft.code} cargado (${loadedUnits} producto(s)).`,
+      });
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        setCodeSheetOpen(false);
+        navigate({ name: "login" });
+        return;
+      }
+      setCodeError(e instanceof ApiError ? e.message : "No se pudo consultar el código.");
+    } finally {
+      setCodeLoading(false);
+    }
+  }
+
   function changeType(t: OrderTypeDTO) {
     if (finishTimerRef.current !== null) {
       window.clearTimeout(finishTimerRef.current);
@@ -444,7 +732,8 @@ export default function NewOrderPage({
     setError("");
     const t = changedType;
     const clientRef = crypto.randomUUID();
-    const payload = {
+    const refsToRecord = [...scannedQrRefs];
+    const payload: CreateOrderDTO = {
       customerId: 0,
       orderType: t.id,
       tableId: t.paramType === ORDER_CONST.ONSITE ? (effectiveTableId ?? undefined) : undefined,
@@ -454,6 +743,9 @@ export default function NewOrderPage({
       notes: notes.trim() || undefined,
       userId: session.userId,
       clientRef,
+      ...(refsToRecord.length > 0 ? { qrRefs: refsToRecord } : {}),
+      ...(refsToRecord.length > 0 && allowDuplicateQr ? { allowDuplicateQr: true } : {}),
+      draftCode: draftCode ?? undefined,
       items: cart.map((it) => ({
         menuItemId: it.menuItem.id,
         quantity: it.quantity,
@@ -510,6 +802,9 @@ export default function NewOrderPage({
       }
 
       const created = await api.createOrder(payload);
+      if (refsToRecord.length > 0) {
+        recordSentQrRefs(refsToRecord, created.localNumber ?? null);
+      }
       finish("Pedido enviado", created.localNumber);
     } catch (e) {
       submittingRef.current = false;
@@ -546,6 +841,9 @@ export default function NewOrderPage({
           setError("No se pudo guardar la orden en este dispositivo.");
           setSending(false);
           return;
+        }
+        if (refsToRecord.length > 0) {
+          recordSentQrRefs(refsToRecord, null);
         }
         finish("Guardado para sincronizar");
         return;
@@ -609,6 +907,14 @@ export default function NewOrderPage({
     setNoteOpenId(null);
     setError("");
     setSearch("");
+    setScannedQrRefs([]);
+    setQrWarning(null);
+    setDuplicateQrPrompt(null);
+    setAllowDuplicateQr(false);
+    setDraftCode(null);
+    setCodeSheetOpen(false);
+    setCodeInput("");
+    setCodeError("");
     categoryTouchedRef.current = false;
     setActiveCategory(popular.length > 0 ? POPULAR_ID : (categories[0]?.id ?? null));
   }
@@ -639,7 +945,7 @@ export default function NewOrderPage({
     registerBack(() => {
       setShowCancelConfirm(true);
     });
-    const hasDraft = changedType !== null || cart.length > 0 || step > 0;
+    const hasDraft = changedType !== null || cart.length > 0 || step > 0 || draftCode !== null;
     registerPrimary(
       hasDraft
         ? {
@@ -662,7 +968,7 @@ export default function NewOrderPage({
           }
         : null
     );
-  }, [step, changedType, cart, sending, delivery, selectedTable, setHeader, registerBack, registerPrimary, navigate]);
+  }, [step, changedType, cart, notes, scannedQrRefs, allowDuplicateQr, draftCode, sending, delivery, selectedTable, setHeader, registerBack, registerPrimary, navigate]);
 
   if (loading) {
     return (
@@ -766,9 +1072,71 @@ export default function NewOrderPage({
             </div>
           )}
 
+          {qrWarning && (
+            <div className="bg-[#b45309]/15 border border-[#d97706]/40 text-ink text-xs font-semibold px-3.5 py-2.5 rounded-[10px] mx-4 mt-3 flex items-start gap-2.5">
+              <WarningIcon className="w-4 h-4 text-[#d97706] shrink-0 mt-0.5" />
+              <p className="flex-1 leading-snug">{qrWarning}</p>
+              <button
+                type="button"
+                onClick={() => setQrWarning(null)}
+                aria-label="Cerrar aviso"
+                className="w-6 h-6 rounded-[6px] text-ink-secondary hover:bg-surface-subtle flex items-center justify-center shrink-0 active:scale-95"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {step === 0 && (
             <section className="animate-fade space-y-3 px-4 pt-4">
-              <h2 className="text-lg font-extrabold text-ink">Tipo de pedido</h2>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => void handleScanOrderQr()}
+                  disabled={scanningQr || sending}
+                  className="text-left m-card p-3.5 border border-brand/35 transition-all duration-150 active:scale-[0.98]"
+                >
+                  <div className="flex flex-col gap-2.5">
+                    <span className="w-10 h-10 rounded-[10px] m-brand-gradient flex items-center justify-center shrink-0 shadow-xs">
+                      <QrCodeScannerIcon className="w-5 h-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-extrabold text-sm text-ink leading-tight">
+                        Escanear pedido QR
+                      </p>
+                      <p className="text-[11px] text-ink-secondary mt-0.5 leading-snug">
+                        Carta virtual del comensal
+                      </p>
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCodeError("");
+                    setCodeSheetOpen(true);
+                  }}
+                  disabled={scanningQr || sending}
+                  className="text-left m-card p-3.5 border border-brand/25 transition-all duration-150 active:scale-[0.98]"
+                >
+                  <div className="flex flex-col gap-2.5">
+                    <span className="w-10 h-10 rounded-[10px] bg-brand/12 text-brand flex items-center justify-center shrink-0">
+                      <HashIcon className="w-5 h-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-extrabold text-sm text-ink leading-tight">
+                        Ingresar código
+                      </p>
+                      <p className="text-[11px] text-ink-secondary mt-0.5 leading-snug">
+                        Pedido web o WhatsApp
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              </div>
+
+              <h2 className="text-lg font-extrabold text-ink pt-1">Tipo de pedido</h2>
               {types.map((t) => {
                 const selected = changedType?.id === t.id;
                 const badgeBg = orderTypeColor(
@@ -860,33 +1228,52 @@ export default function NewOrderPage({
 
           {step === 2 && (
             <section className="animate-fade space-y-3.5 px-4 pt-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <h2 className="text-lg font-extrabold text-ink">Productos</h2>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2 className="text-lg font-extrabold text-ink">Productos</h2>
+                  {draftCode && (
+                    <span className="inline-flex items-center rounded-[8px] bg-brand/12 border border-brand/25 px-2 py-0.5 text-[11px] font-extrabold font-mono tracking-wider text-brand shrink-0">
+                      Código {draftCode}
+                    </span>
+                  )}
+                </div>
                 {cart.length > 0 && (
-                  <span className="text-sm font-black text-brand tabular-nums">
+                  <span className="text-sm font-black text-brand tabular-nums shrink-0">
                     {formatMoney(cartTotal)}
                   </span>
                 )}
               </div>
 
-              <div className="relative">
-                <SearchIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-ink-muted pointer-events-none" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Buscar producto..."
-                  className="w-full min-h-[44px] rounded-[10px] border-[1.5px] border-divider bg-surface-subtle pl-11 pr-10 py-2.5 text-sm text-ink placeholder:text-ink-muted transition-colors duration-150 focus:outline-none focus:ring-0 focus:border-brand focus:bg-surface"
-                />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch("")}
-                    aria-label="Limpiar búsqueda"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-[8px] bg-surface text-ink-secondary flex items-center justify-center active:scale-95"
-                  >
-                    <CloseIcon className="w-4 h-4" />
-                  </button>
-                )}
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <SearchIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-ink-muted pointer-events-none" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Buscar producto..."
+                    className="w-full min-h-[44px] rounded-[10px] border-[1.5px] border-divider bg-surface-subtle pl-11 pr-10 py-2.5 text-sm text-ink placeholder:text-ink-muted transition-colors duration-150 focus:outline-none focus:ring-0 focus:border-brand focus:bg-surface"
+                  />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch("")}
+                      aria-label="Limpiar búsqueda"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-[8px] bg-surface text-ink-secondary flex items-center justify-center active:scale-95"
+                    >
+                      <CloseIcon className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleScanOrderQr()}
+                  disabled={scanningQr || sending}
+                  aria-label="Escanear QR de pedido"
+                  className="shrink-0 min-h-[44px] px-3 rounded-[10px] border-[1.5px] border-brand/40 bg-surface text-brand text-xs font-extrabold inline-flex items-center gap-1.5 active:scale-95 transition-transform duration-150"
+                >
+                  <QrCodeScannerIcon className="w-4 h-4 shrink-0" />
+                  <span>Escanear QR</span>
+                </button>
               </div>
 
               {categories.length > 0 && (
@@ -1049,7 +1436,14 @@ export default function NewOrderPage({
 
           {step === 3 && (
             <section className="animate-fade space-y-4 px-4 pt-3">
-              <h2 className="text-lg font-extrabold text-ink">Confirmar pedido</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-extrabold text-ink">Confirmar pedido</h2>
+                {draftCode && (
+                  <span className="inline-flex items-center rounded-[8px] bg-brand/12 border border-brand/25 px-2 py-0.5 text-[11px] font-extrabold font-mono tracking-wider text-brand shrink-0">
+                    Código {draftCode}
+                  </span>
+                )}
+              </div>
 
               <div className="m-card-elevated border border-divider p-4">
                 <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-wider">
@@ -1428,6 +1822,121 @@ export default function NewOrderPage({
           </div>
         </Sheet>
       )}
+
+      {duplicateQrPrompt && (
+        <Sheet open onClose={() => setDuplicateQrPrompt(null)}>
+          <div className="space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-[10px] bg-[#b45309]/15 text-[#d97706] flex items-center justify-center shrink-0">
+                <WarningIcon className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-lg font-extrabold text-ink leading-snug">QR ya enviado</p>
+                <p className="text-sm text-ink-secondary mt-1 leading-relaxed">
+                  {duplicateQrPrompt.orderNumber !== null
+                    ? `Este QR ya fue enviado en la orden #${duplicateQrPrompt.orderNumber}. ¿Seguro que deseas volver a cargarlo?`
+                    : "Este QR ya fue enviado en una orden reciente. ¿Seguro que deseas volver a cargarlo?"}
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <Button full variant="secondary" onClick={() => setDuplicateQrPrompt(null)}>
+                Cancelar
+              </Button>
+              <Button
+                full
+                variant="primary"
+                onClick={() => {
+                  const pending = duplicateQrPrompt.payload;
+                  setDuplicateQrPrompt(null);
+                  applyScannedOrderQr(pending, true);
+                }}
+              >
+                Sí, volver a cargar
+              </Button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+
+      <Sheet
+        open={codeSheetOpen}
+        keyboardAware
+        onClose={() => {
+          if (codeLoading) return;
+          setCodeSheetOpen(false);
+          setCodeError("");
+        }}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleLookupCode();
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <p className="text-lg font-extrabold text-ink leading-snug">
+              Ingresar código de pedido
+            </p>
+            <p className="text-xs text-ink-secondary mt-1">
+              Digita el código de 6 caracteres enviado por WhatsApp o carta virtual.
+            </p>
+          </div>
+
+          <input
+            type="text"
+            autoFocus
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={6}
+            placeholder="A7K9M2"
+            value={codeInput}
+            disabled={codeLoading}
+            onChange={(e) => {
+              const clean = e.target.value
+                .toUpperCase()
+                .replace(/[^A-Z0-9]/g, "")
+                .slice(0, 6);
+              setCodeInput(clean);
+              if (codeError) setCodeError("");
+            }}
+            className="w-full min-h-[52px] rounded-[12px] border-[1.5px] border-divider bg-surface-subtle px-4 py-3 text-ink placeholder:text-ink-muted tracking-widest font-mono text-center text-lg font-extrabold uppercase transition-colors duration-150 focus:outline-none focus:ring-0 focus:border-brand focus:bg-surface"
+          />
+
+          {codeError && (
+            <p className="text-xs font-semibold text-err bg-[#b91c1c]/10 border border-[#b91c1c]/25 rounded-[10px] px-3 py-2 text-center">
+              {codeError}
+            </p>
+          )}
+
+          <div className="flex gap-2.5">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={codeLoading}
+              onClick={() => {
+                setCodeSheetOpen(false);
+                setCodeError("");
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              full
+              size="lg"
+              variant="primary"
+              disabled={codeLoading || codeInput.trim().length === 0}
+            >
+              {codeLoading ? <Spinner onDark /> : "Cargar pedido"}
+            </Button>
+          </div>
+        </form>
+      </Sheet>
+
+      <QrScannerOverlay open={scanningQr} onCancel={() => void stopQrScan()} />
 
       {tableConflict && (
         <TableSuggestionSheet

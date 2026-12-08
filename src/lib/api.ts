@@ -9,6 +9,7 @@ import type {
   SessionUser,
   TableDTO,
   ValidateClientData,
+  WebOrderDraftDTO,
 } from "./types";
 
 const TIMEOUT_MS = 8000;
@@ -205,6 +206,13 @@ export class ApiClient {
 
   createOrder(order: CreateOrderDTO): Promise<OrderDTO> {
     return this.request<OrderDTO>("POST", "/orders", order).then((p) => this.guard(p));
+  }
+
+  lookupWebOrderDraft(code: string): Promise<WebOrderDraftDTO> {
+    return this.request<WebOrderDraftDTO>(
+      "GET",
+      `/orders/web-draft/${encodeURIComponent(code)}`
+    ).then((p) => this.guard(p));
   }
 
   advanceOrderStatus(orderId: string): Promise<OrderDTO> {

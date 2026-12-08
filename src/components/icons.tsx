@@ -16,6 +16,7 @@ import {
   Download,
   FileCheck2,
   FileText,
+  Hash,
   Home,
   Info,
   Link2,
@@ -80,6 +81,9 @@ export function ClockIcon({ strokeWidth = 2, ...props }: LucideProps) {
 }
 export function CloudOffIcon({ strokeWidth = 2, ...props }: LucideProps) {
   return <CloudOff strokeWidth={strokeWidth} {...props} />;
+}
+export function HashIcon({ strokeWidth = 2, ...props }: LucideProps) {
+  return <Hash strokeWidth={strokeWidth} {...props} />;
 }
 export function HomeIcon({ strokeWidth = 2, ...props }: LucideProps) {
   return <Home strokeWidth={strokeWidth} {...props} />;
