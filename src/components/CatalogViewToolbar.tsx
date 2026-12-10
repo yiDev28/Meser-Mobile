@@ -4,6 +4,7 @@ import { ViewGridIcon, ViewListIcon } from "./icons";
 interface CatalogViewToolbarProps {
   layout: MobileCatalogLayout;
   columns: MobileCatalogColumns;
+  columnOptions: readonly MobileCatalogColumns[];
   onChangeLayout: (layout: MobileCatalogLayout) => void;
   onChangeColumns: (columns: MobileCatalogColumns) => void;
 }
@@ -11,6 +12,7 @@ interface CatalogViewToolbarProps {
 export function CatalogViewToolbar({
   layout,
   columns,
+  columnOptions,
   onChangeLayout,
   onChangeColumns,
 }: CatalogViewToolbarProps) {
@@ -55,7 +57,7 @@ export function CatalogViewToolbar({
           aria-label="Columnas de tarjetas"
           className="inline-flex items-center p-0.5 rounded-[10px] bg-surface-subtle border border-divider animate-fade"
         >
-          {([2, 3] as const).map((col) => {
+          {columnOptions.map((col) => {
             const active = columns === col;
             return (
               <button

@@ -114,10 +114,11 @@ export default function NewOrderPage({
   const { api, connection, session, navigate, notify } = useAuth();
   const { resolvedTheme } = useTheme();
   const {
-    layout: viewLayout,
-    columns: viewColumns,
-    setLayout: setViewLayout,
-    setColumns: setViewColumns,
+    viewLayout,
+    cardsColumns,
+    columnOptions,
+    setViewLayout,
+    setCardsColumns,
   } = useCatalogViewPrefs();
 
   const [step, setStep] = useState(0);
@@ -1386,9 +1387,10 @@ export default function NewOrderPage({
               <div className="flex items-center justify-between gap-2">
                 <CatalogViewToolbar
                   layout={viewLayout}
-                  columns={viewColumns}
+                  columns={cardsColumns}
+                  columnOptions={columnOptions}
                   onChangeLayout={setViewLayout}
-                  onChangeColumns={setViewColumns}
+                  onChangeColumns={setCardsColumns}
                 />
                 <span className="text-[11px] font-semibold text-ink-muted tabular-nums shrink-0">
                   {visibleItems.length} {visibleItems.length === 1 ? "producto" : "productos"}
@@ -1509,15 +1511,17 @@ export default function NewOrderPage({
               ) : (
                 <div
                   className={
-                    viewColumns === 3
-                      ? "grid grid-cols-3 tab:grid-cols-4 wide:grid-cols-5 gap-2"
-                      : "grid grid-cols-2 tab:grid-cols-3 wide:grid-cols-4 gap-2.5"
+                    cardsColumns === 4
+                      ? "grid grid-cols-4 gap-2"
+                      : cardsColumns === 3
+                        ? "grid grid-cols-3 gap-2"
+                        : "grid grid-cols-2 gap-2.5"
                   }
                 >
                   {visibleItems.map((item) => {
                     const inCart = findInCart(item.id);
                     const img = imageCandidates(api?.base ?? "", item.product);
-                    const isCompact = viewColumns === 3;
+                    const isCompact = cardsColumns >= 3;
                     const hasNote = Boolean(inCart?.notes?.trim());
                     return (
                       <div

@@ -1,41 +1,56 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export type MobileCatalogLayout = "list" | "cards";
-export type MobileCatalogColumns = 2 | 3;
+export type MobileCatalogColumns = 2 | 3 | 4;
 
 export interface CatalogViewPrefs {
   layout: MobileCatalogLayout;
   columns: MobileCatalogColumns;
 }
 
-const STORAGE_KEY = "meser_mobile_catalog_view_v1";
+interface StoredCatalogViewPrefs {
+  layout?: MobileCatalogLayout;
+  columns?: MobileCatalogColumns;
+}
 
-const DEFAULT_PREFS: CatalogViewPrefs = {
-  layout: "list",
-  columns: 2,
-};
+const STORAGE_KEY = "meser_mobile_catalog_view_v2";
+const TABLET_MIN_WIDTH = 640;
+const TABLET_MEDIA_QUERY = `(min-width: ${TABLET_MIN_WIDTH}px)`;
 
-function readPrefs(): CatalogViewPrefs {
-  if (typeof localStorage === "undefined") return DEFAULT_PREFS;
+const MOBILE_COLUMN_OPTIONS = [2, 3] as const;
+const TABLET_COLUMN_OPTIONS = [2, 3, 4] as const;
+
+function getIsTablet(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia(TABLET_MEDIA_QUERY).matches;
+}
+
+function readStoredPrefs(): StoredCatalogViewPrefs {
+  if (typeof localStorage === "undefined") return {};
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PREFS;
+    if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return DEFAULT_PREFS;
+      return {};
     }
     const obj = parsed as Record<string, unknown>;
-    const layout: MobileCatalogLayout =
-      obj.layout === "cards" || obj.layout === "list" ? obj.layout : DEFAULT_PREFS.layout;
-    const columns: MobileCatalogColumns =
-      obj.columns === 2 || obj.columns === 3 ? obj.columns : DEFAULT_PREFS.columns;
-    return { layout, columns };
+    const result: StoredCatalogViewPrefs = {};
+    if (obj.layout === "cards" || obj.layout === "list") {
+      result.layout = obj.layout;
+    }
+    if (obj.columns === 2 || obj.columns === 3 || obj.columns === 4) {
+      result.columns = obj.columns;
+    }
+    return result;
   } catch {
-    return DEFAULT_PREFS;
+    return {};
   }
 }
 
-function writePrefs(prefs: CatalogViewPrefs): void {
+function writeStoredPrefs(prefs: StoredCatalogViewPrefs): void {
   if (typeof localStorage === "undefined") return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
@@ -45,30 +60,57 @@ function writePrefs(prefs: CatalogViewPrefs): void {
 }
 
 export function useCatalogViewPrefs() {
-  const [prefs, setPrefs] = useState<CatalogViewPrefs>(readPrefs);
+  const [isTablet, setIsTablet] = useState<boolean>(getIsTablet);
+  const [stored, setStored] = useState<StoredCatalogViewPrefs>(readStoredPrefs);
 
-  const setLayout = useCallback((layout: MobileCatalogLayout) => {
-    setPrefs((prev) => {
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mediaQuery = window.matchMedia(TABLET_MEDIA_QUERY);
+    const onChange = (event: MediaQueryListEvent) => {
+      setIsTablet(event.matches);
+    };
+    mediaQuery.addEventListener("change", onChange);
+    return () => {
+      mediaQuery.removeEventListener("change", onChange);
+    };
+  }, []);
+
+  const columnOptions: readonly MobileCatalogColumns[] = isTablet
+    ? TABLET_COLUMN_OPTIONS
+    : MOBILE_COLUMN_OPTIONS;
+
+  const viewLayout: MobileCatalogLayout = stored.layout ?? "cards";
+  const preferredColumns: MobileCatalogColumns = stored.columns ?? (isTablet ? 3 : 2);
+  const cardsColumns: MobileCatalogColumns = columnOptions.includes(preferredColumns)
+    ? preferredColumns
+    : columnOptions[columnOptions.length - 1];
+
+  const setViewLayout = useCallback((layout: MobileCatalogLayout) => {
+    setStored((prev) => {
       if (prev.layout === layout) return prev;
-      const next: CatalogViewPrefs = { ...prev, layout };
-      writePrefs(next);
+      const next: StoredCatalogViewPrefs = { ...prev, layout };
+      writeStoredPrefs(next);
       return next;
     });
   }, []);
 
-  const setColumns = useCallback((columns: MobileCatalogColumns) => {
-    setPrefs((prev) => {
+  const setCardsColumns = useCallback((columns: MobileCatalogColumns) => {
+    setStored((prev) => {
       if (prev.columns === columns) return prev;
-      const next: CatalogViewPrefs = { ...prev, columns };
-      writePrefs(next);
+      const next: StoredCatalogViewPrefs = { ...prev, columns };
+      writeStoredPrefs(next);
       return next;
     });
   }, []);
 
   return {
-    layout: prefs.layout,
-    columns: prefs.columns,
-    setLayout,
-    setColumns,
+    viewLayout,
+    cardsColumns,
+    columnOptions,
+    isTablet,
+    setViewLayout,
+    setCardsColumns,
   };
 }
