@@ -2,15 +2,23 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   computeBusinessHash,
+  decodeCustomerOrderQrRaw,
+  encodeCustomerOrderQr,
   findMatchingFreeTable,
   parseCustomerOrderQr,
   resolveOrderQrItems,
   stripColombianDialCode,
   type CustomerOrderQrPayload,
 } from "./orderQr.ts";
+import { normalizeSearchText, rankAndFilterMenuItems } from "./catalogSearch.ts";
 import type { MenuDTO, MenuItemDTO, TableDTO } from "./types.ts";
 
-function makeMenuItem(id: number, name: string, price: string): MenuItemDTO {
+function makeMenuItem(
+  id: number,
+  name: string,
+  price: string,
+  opts?: { description?: string | null; categoryName?: string }
+): MenuItemDTO {
   return {
     id,
     menuId: 10,
@@ -18,12 +26,12 @@ function makeMenuItem(id: number, name: string, price: string): MenuItemDTO {
     product: {
       id: id * 100,
       name,
-      description: null,
+      description: opts?.description ?? null,
       urlImage: null,
       imagePath: null,
       productCategory: {
         id: 1,
-        name: "Platos",
+        name: opts?.categoryName ?? "Platos",
         urlImage: null,
         imagePath: null,
       },
@@ -253,6 +261,160 @@ describe("parseCustomerOrderQr", () => {
     });
     const res = parseCustomerOrderQr(raw, clientId);
     assert.equal(res.ok, false);
+  });
+
+  it("codifica y decodifica formato opaco M1 con tildes/eñes en ONSITE (tb) y CARRY (cn)", () => {
+    const onsitePayload: CustomerOrderQrPayload = {
+      t: "mo",
+      v: 1,
+      c: businessCode,
+      m: 10,
+      r: "ref_M1_1234567890",
+      i: [
+        [101, 2, "Chicharrón sin ají"],
+        [102, 1, "Piña colada con caña"],
+      ],
+      n: "Niños en la mesa, por favor rápido",
+      ot: "ONSITE",
+      tb: "Salón 4",
+    };
+
+    const encodedOnsite = encodeCustomerOrderQr(onsitePayload);
+    assert.ok(encodedOnsite.startsWith(`M1.${businessCode}.`));
+    assert.equal(encodedOnsite.includes("Chicharrón"), false);
+    assert.equal(encodedOnsite.includes('"t":"mo"'), false);
+
+    const parsedOnsite = parseCustomerOrderQr(encodedOnsite, clientId);
+    assert.equal(parsedOnsite.ok, true);
+    if (!parsedOnsite.ok) return;
+    assert.deepEqual(parsedOnsite.payload, onsitePayload);
+
+    const carryPayload: CustomerOrderQrPayload = {
+      t: "mo",
+      v: 1,
+      c: businessCode,
+      m: 10,
+      r: "ref_M1_carry_9876",
+      i: [[101, 1, "Chicharrón sin ají"]],
+      ot: "CARRY",
+      cn: "Sofía Muñoz",
+    };
+
+    const encodedCarry = encodeCustomerOrderQr(carryPayload);
+    assert.ok(encodedCarry.startsWith(`M1.${businessCode}.`));
+
+    const parsedCarry = parseCustomerOrderQr(encodedCarry, clientId);
+    assert.equal(parsedCarry.ok, true);
+    if (!parsedCarry.ok) return;
+    assert.deepEqual(parsedCarry.payload, carryPayload);
+  });
+
+  it("rechaza QR M1 con hash manipulado o formato inválido", () => {
+    const encoded = encodeCustomerOrderQr({
+      t: "mo",
+      v: 1,
+      c: businessCode,
+      m: 10,
+      r: "ref_M1_1234567890",
+      i: [[101, 1]],
+    });
+    const parts = encoded.split(".");
+    const tamperedHash = businessCode === "deadbeef" ? "cafebabe" : "deadbeef";
+    const tampered = `M1.${tamperedHash}.${parts[2]}`;
+
+    const res = parseCustomerOrderQr(tampered, clientId);
+    assert.equal(res.ok, false);
+    if (!res.ok) {
+      assert.equal(res.error, "El código QR no es válido.");
+    }
+
+    assert.equal(decodeCustomerOrderQrRaw("M1.short.abcdefgh").ok, false);
+    assert.equal(decodeCustomerOrderQrRaw(`M1.${businessCode}.abc`).ok, false);
+    assert.equal(decodeCustomerOrderQrRaw(`M1.${businessCode}.extra.part`).ok, false);
+  });
+
+  it("mantiene retrocompatibilidad 100% con QR en JSON plano", () => {
+    const plainJson = JSON.stringify({
+      t: "mo",
+      v: 1,
+      c: businessCode,
+      m: 10,
+      r: "ref_legacy_123456",
+      i: [[101, 2, "Chicharrón sin ají"]],
+      ot: "ONSITE",
+      tb: "Mesa 3",
+    });
+
+    const decodedRaw = decodeCustomerOrderQrRaw(plainJson);
+    assert.equal(decodedRaw.ok, true);
+    if (decodedRaw.ok) {
+      assert.equal(decodedRaw.envelopeHash, null);
+    }
+
+    const res = parseCustomerOrderQr(plainJson, clientId);
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.payload.i[0][2], "Chicharrón sin ají");
+    assert.equal(res.payload.tb, "Mesa 3");
+  });
+});
+
+describe("catalogSearch", () => {
+  it("normaliza tildes, mayúsculas y espacios repetidos", () => {
+    assert.equal(normalizeSearchText("  Chicharrón   con   Ají  "), "chicharron con aji");
+    assert.equal(normalizeSearchText(null), "");
+    assert.equal(normalizeSearchText(undefined), "");
+  });
+
+  it("encuentra 'Chicharrón' al buscar 'chicharron' sin tildes", () => {
+    const items: MenuItemDTO[] = [
+      makeMenuItem(1, "Bandeja Paisa", "35000", { description: "Frijoles y arroz" }),
+      makeMenuItem(2, "Chicharrón Crocante", "22000", { description: "Con arepa y limón" }),
+      makeMenuItem(3, "Limonada Natural", "7000"),
+    ];
+
+    const results = rankAndFilterMenuItems(items, "chicharron");
+    assert.deepEqual(
+      results.map((it) => it.product.name),
+      ["Chicharrón Crocante"]
+    );
+  });
+
+  it("ordena por relevancia: nombre empieza -> palabra en nombre -> contiene -> categoría -> descripción", () => {
+    const items: MenuItemDTO[] = [
+      makeMenuItem(1, "Pollo a la plancha", "28000", {
+        categoryName: "Carnes",
+        description: "Servido con ensalada fresca y papas",
+      }),
+      makeMenuItem(2, "César Clásica", "24000", {
+        categoryName: "Ensaladas",
+        description: "Lechuga romana y parmesano",
+      }),
+      makeMenuItem(3, "Mini Ensalada Verde", "12000", {
+        categoryName: "Acompañamientos",
+      }),
+      makeMenuItem(4, "Ensalada César", "26000", {
+        categoryName: "Entradas",
+      }),
+      makeMenuItem(5, "Superensalada Mixta", "25000", {
+        categoryName: "Especiales",
+      }),
+      makeMenuItem(6, "Jugo de Mango", "8000", {
+        categoryName: "Bebidas",
+      }),
+    ];
+
+    const results = rankAndFilterMenuItems(items, "ensalada");
+    assert.deepEqual(
+      results.map((it) => it.product.name),
+      [
+        "Ensalada César",
+        "Mini Ensalada Verde",
+        "Superensalada Mixta",
+        "César Clásica",
+        "Pollo a la plancha",
+      ]
+    );
   });
 });
 

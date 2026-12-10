@@ -11,6 +11,9 @@ import {
 } from "../lib/cache";
 import { cacheProductImages, hydrateImageCache, imageCandidates } from "../lib/images";
 import { ApiError, TABLE_OCCUPIED_CODE } from "../lib/api";
+import { rankAndFilterMenuItems } from "../lib/catalogSearch";
+import { useCatalogViewPrefs } from "../hooks/useCatalogViewPrefs";
+import { CatalogViewToolbar } from "../components/CatalogViewToolbar";
 import {
   ORDER_QR_MAX_QTY,
   combineNotes,
@@ -110,6 +113,12 @@ export default function NewOrderPage({
 }) {
   const { api, connection, session, navigate, notify } = useAuth();
   const { resolvedTheme } = useTheme();
+  const {
+    layout: viewLayout,
+    columns: viewColumns,
+    setLayout: setViewLayout,
+    setColumns: setViewColumns,
+  } = useCatalogViewPrefs();
 
   const [step, setStep] = useState(0);
   const [types, setTypes] = useState<OrderTypeDTO[]>([]);
@@ -369,13 +378,10 @@ export default function NewOrderPage({
     [cart]
   );
 
-  const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-
   const visibleItems = useMemo<MenuItemDTO[]>(() => {
     if (!menu) return [];
     const byName = (a: MenuItemDTO, b: MenuItemDTO) => a.product.name.localeCompare(b.product.name, "es");
-    const q = norm(search.trim());
-    if (q !== "") return menu.menuItems.filter((it) => norm(it.product.name).includes(q)).sort(byName);
+    if (search.trim() !== "") return rankAndFilterMenuItems(menu.menuItems, search);
     if (activeCategory === POPULAR_ID) return popular;
     if (activeCategory === null) return [...menu.menuItems].sort(byName);
     return menu.menuItems
@@ -413,6 +419,12 @@ export default function NewOrderPage({
 
   function setItemNotes(id: number, value: string) {
     setCart((prev) => prev.map((it) => (it.menuItem.id === id ? { ...it, notes: value } : it)));
+  }
+
+  function openItemNote(item: MenuItemDTO) {
+    const existing = findInCart(item.id);
+    setNoteDraft(existing?.notes ?? "");
+    setNoteOpenId(item.id);
   }
 
   const stopQrScan = useCallback(async () => {
@@ -1371,13 +1383,25 @@ export default function NewOrderPage({
                 </div>
               )}
 
+              <div className="flex items-center justify-between gap-2">
+                <CatalogViewToolbar
+                  layout={viewLayout}
+                  columns={viewColumns}
+                  onChangeLayout={setViewLayout}
+                  onChangeColumns={setViewColumns}
+                />
+                <span className="text-[11px] font-semibold text-ink-muted tabular-nums shrink-0">
+                  {visibleItems.length} {visibleItems.length === 1 ? "producto" : "productos"}
+                </span>
+              </div>
+
               {visibleItems.length === 0 ? (
                 <p className="text-sm text-ink-secondary py-10 text-center">
                   {search.trim()
                     ? `Sin resultados para "${search.trim()}".`
                     : "No hay productos en esta categoría."}
                 </p>
-              ) : (
+              ) : viewLayout === "list" ? (
                 <div className="grid gap-2.5 tab:grid-cols-2 wide:grid-cols-3">
                   {visibleItems.map((item) => {
                     const inCart = findInCart(item.id);
@@ -1464,10 +1488,7 @@ export default function NewOrderPage({
                               {inCart && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setNoteDraft(inCart.notes);
-                                    setNoteOpenId(item.id);
-                                  }}
+                                  onClick={() => openItemNote(item)}
                                   className={`inline-flex items-center gap-1.5 rounded-[8px] min-h-[32px] px-2.5 py-1 text-xs font-bold transition-colors duration-150 shrink-0 active:scale-95 ${
                                     inCart.notes
                                       ? "m-brand-gradient"
@@ -1479,6 +1500,152 @@ export default function NewOrderPage({
                                 </button>
                               )}
                             </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className={
+                    viewColumns === 3
+                      ? "grid grid-cols-3 tab:grid-cols-4 wide:grid-cols-5 gap-2"
+                      : "grid grid-cols-2 tab:grid-cols-3 wide:grid-cols-4 gap-2.5"
+                  }
+                >
+                  {visibleItems.map((item) => {
+                    const inCart = findInCart(item.id);
+                    const img = imageCandidates(api?.base ?? "", item.product);
+                    const isCompact = viewColumns === 3;
+                    const hasNote = Boolean(inCart?.notes?.trim());
+                    return (
+                      <div
+                        key={item.id}
+                        className={`m-card overflow-hidden flex flex-col transition-all duration-150 ${
+                          inCart ? "ring-2 ring-brand/55" : ""
+                        }`}
+                      >
+                        <div className="relative w-full aspect-[4/3] bg-surface-subtle overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => addItem(item, 1, "")}
+                            aria-label={`Agregar ${item.product.name}`}
+                            className="absolute inset-0 w-full h-full flex items-center justify-center active:opacity-90 cursor-pointer"
+                          >
+                            <RestaurantIcon className="w-7 h-7 text-ink-muted/45" />
+                            {img.length > 0 && (
+                              <ProductImage
+                                srcs={img}
+                                alt={item.product.name}
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
+                            )}
+                          </button>
+
+                          {inCart && (
+                            <span className="absolute top-1.5 left-1.5 z-10 pointer-events-none px-1.5 py-0.5 rounded-[7px] m-brand-gradient text-[11px] font-black tabular-nums shadow-xs">
+                              ×{inCart.quantity}
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openItemNote(item);
+                            }}
+                            aria-label={hasNote ? `Editar nota de ${item.product.name}` : `Agregar nota a ${item.product.name}`}
+                            className={`absolute top-1.5 right-1.5 z-10 inline-flex items-center justify-center rounded-[8px] font-bold transition-all duration-150 active:scale-95 ${
+                              isCompact ? "w-7 h-7" : "h-7 px-2 gap-1 text-[11px]"
+                            } ${
+                              hasNote
+                                ? "bg-[#d97706] text-white shadow-sm"
+                                : "bg-surface/85 text-ink backdrop-blur-sm border border-divider/60 shadow-xs"
+                            }`}
+                          >
+                            <NotesIcon className="w-3.5 h-3.5 shrink-0" />
+                            {!isCompact && <span>Nota</span>}
+                          </button>
+                        </div>
+
+                        <div
+                          className={`flex-1 flex flex-col ${
+                            isCompact ? "p-2 gap-1.5" : "p-2.5 gap-2"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-1">
+                            <p
+                              className={`font-bold text-ink leading-tight line-clamp-2 ${
+                                isCompact ? "text-xs" : "text-[13px]"
+                              }`}
+                            >
+                              {item.product.name}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setDetailItem(item)}
+                              aria-label={`Ver detalle de ${item.product.name}`}
+                              className="w-6 h-6 -mr-1 -mt-0.5 rounded-[6px] text-ink-muted hover:text-ink hover:bg-surface-subtle flex items-center justify-center shrink-0 active:scale-95"
+                            >
+                              <InfoIcon className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="mt-auto space-y-1.5">
+                            <p
+                              className={`font-black text-ink tabular-nums truncate ${
+                                isCompact ? "text-xs" : "text-sm"
+                              }`}
+                            >
+                              {formatMoney(item.price)}
+                            </p>
+
+                            {inCart ? (
+                              <div className="flex items-center justify-between bg-surface-subtle rounded-[9px] p-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setQty(item.id, inCart.quantity - 1)}
+                                  aria-label="Restar unidad"
+                                  className={`${
+                                    isCompact ? "h-7 w-7 rounded-[7px]" : "h-8 w-8 rounded-[8px]"
+                                  } bg-surface flex items-center justify-center text-ink active:scale-95`}
+                                >
+                                  <MinusIcon className="w-3.5 h-3.5" />
+                                </button>
+                                <span
+                                  className={`text-center font-extrabold text-ink tabular-nums ${
+                                    isCompact ? "text-xs" : "text-sm"
+                                  }`}
+                                >
+                                  {inCart.quantity}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setQty(item.id, inCart.quantity + 1)}
+                                  aria-label="Sumar unidad"
+                                  className={`${
+                                    isCompact ? "h-7 w-7 rounded-[7px]" : "h-8 w-8 rounded-[8px]"
+                                  } m-brand-gradient flex items-center justify-center active:scale-95`}
+                                >
+                                  <AddIcon className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => addItem(item, 1, "")}
+                                aria-label={`Agregar ${item.product.name}`}
+                                className={`w-full ${
+                                  isCompact
+                                    ? "h-7 rounded-[7px] text-[11px] gap-0.5"
+                                    : "h-8 rounded-[9px] text-xs gap-1"
+                                } m-brand-gradient font-extrabold inline-flex items-center justify-center active:scale-95 transition-transform duration-150 shadow-xs`}
+                              >
+                                <AddIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span>Agregar</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1759,17 +1926,29 @@ export default function NewOrderPage({
       {noteOpenId !== null && (() => {
         const isOrderNote = noteOpenId === "order";
         const targetItem = isOrderNote ? null : findInCart(noteOpenId);
+        const targetMenuItem =
+          targetItem?.menuItem ??
+          (typeof noteOpenId === "number"
+            ? (menu?.menuItems.find((m) => m.id === noteOpenId) ?? null)
+            : null);
         const title = isOrderNote
           ? "Nota general de la orden"
-          : targetItem?.menuItem.product.name || "Nota del producto";
+          : targetMenuItem?.product.name || "Nota del producto";
         const placeholder = isOrderNote
           ? "Ej: enviar todo junto, pagar en sitio, alergias..."
           : "Ej: sin cebolla, término medio, salsa aparte...";
         const hasSaved = isOrderNote ? Boolean(notes.trim()) : Boolean(targetItem?.notes.trim());
         const saveNote = () => {
           const clean = noteDraft.trim();
-          if (isOrderNote) setNotes(clean);
-          else if (typeof noteOpenId === "number") setItemNotes(noteOpenId, clean);
+          if (isOrderNote) {
+            setNotes(clean);
+          } else if (typeof noteOpenId === "number") {
+            if (targetItem) {
+              setItemNotes(noteOpenId, clean);
+            } else if (clean && targetMenuItem) {
+              addItem(targetMenuItem, 1, clean);
+            }
+          }
           setNoteOpenId(null);
         };
         const clearNote = () => {
