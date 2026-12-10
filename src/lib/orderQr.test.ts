@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   computeBusinessHash,
+  findMatchingFreeTable,
   parseCustomerOrderQr,
   resolveOrderQrItems,
+  stripColombianDialCode,
   type CustomerOrderQrPayload,
 } from "./orderQr.ts";
-import type { MenuDTO, MenuItemDTO } from "./types.ts";
+import type { MenuDTO, MenuItemDTO, TableDTO } from "./types.ts";
 
 function makeMenuItem(id: number, name: string, price: string): MenuItemDTO {
   return {
@@ -150,6 +152,158 @@ describe("parseCustomerOrderQr", () => {
       const res = parseCustomerOrderQr(raw, clientId);
       assert.equal(res.ok, false);
     }
+  });
+
+  it("usa ot='ONSITE' por defecto cuando se omite (retrocompatibilidad Fase 1)", () => {
+    const raw = JSON.stringify({
+      t: "mo",
+      v: 1,
+      c: businessCode,
+      m: 10,
+      r: "ref_123456789012",
+      i: [[101, 1]],
+    });
+    const res = parseCustomerOrderQr(raw, clientId);
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.payload.ot, "ONSITE");
+    assert.equal(res.payload.tb, undefined);
+    assert.equal(res.payload.cn, undefined);
+  });
+
+  it("acepta QR con ot='ONSITE' y mesa sugerida tb sanitizada a máx. 20 chars", () => {
+    const raw = JSON.stringify({
+      t: "mo",
+      v: 1,
+      c: businessCode,
+      m: 10,
+      r: "ref_123456789012",
+      i: [[101, 1]],
+      ot: "ONSITE",
+      tb: "  5\x00\n  ",
+      cn: "Ignorado en onsite",
+    });
+    const res = parseCustomerOrderQr(raw, clientId);
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.payload.ot, "ONSITE");
+    assert.equal(res.payload.tb, "5");
+    assert.equal(res.payload.cn, undefined);
+
+    const longTbRaw = JSON.stringify({
+      t: "mo",
+      v: 1,
+      c: businessCode,
+      m: 10,
+      r: "ref_123456789012",
+      i: [[101, 1]],
+      ot: "ONSITE",
+      tb: "Terraza VIP 123456789012345",
+    });
+    const longRes = parseCustomerOrderQr(longTbRaw, clientId);
+    assert.equal(longRes.ok, true);
+    if (!longRes.ok) return;
+    assert.equal(longRes.payload.tb?.length, 20);
+  });
+
+  it("acepta QR con ot='CARRY' y nombre de cliente cn sanitizado a máx. 60 chars", () => {
+    const raw = JSON.stringify({
+      t: "mo",
+      v: 1,
+      c: businessCode,
+      m: 10,
+      r: "ref_123456789012",
+      i: [[101, 2]],
+      ot: "CARRY",
+      cn: "  Carlos\x07  ",
+      tb: "Ignorada en carry",
+    });
+    const res = parseCustomerOrderQr(raw, clientId);
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.payload.ot, "CARRY");
+    assert.equal(res.payload.cn, "Carlos");
+    assert.equal(res.payload.tb, undefined);
+
+    const longCnRaw = JSON.stringify({
+      t: "mo",
+      v: 1,
+      c: businessCode,
+      m: 10,
+      r: "ref_123456789012",
+      i: [[101, 1]],
+      ot: "CARRY",
+      cn: "C".repeat(80),
+    });
+    const longRes = parseCustomerOrderQr(longCnRaw, clientId);
+    assert.equal(longRes.ok, true);
+    if (!longRes.ok) return;
+    assert.equal(longRes.payload.cn?.length, 60);
+  });
+
+  it("rechaza valores inválidos de ot", () => {
+    const raw = JSON.stringify({
+      t: "mo",
+      v: 1,
+      c: businessCode,
+      m: 10,
+      r: "ref_123456789012",
+      i: [[101, 1]],
+      ot: "DELIVERY",
+    });
+    const res = parseCustomerOrderQr(raw, clientId);
+    assert.equal(res.ok, false);
+  });
+});
+
+describe("stripColombianDialCode", () => {
+  it("limpia prefijo +57, 0057 y 573 de 12 dígitos manteniendo números locales intactos", () => {
+    assert.equal(stripColombianDialCode("+57 300 123 4567"), "3001234567");
+    assert.equal(stripColombianDialCode("(+57) 300-123-4567"), "3001234567");
+    assert.equal(stripColombianDialCode("0057 300 123 4567"), "3001234567");
+    assert.equal(stripColombianDialCode("573109876543"), "3109876543");
+    assert.equal(stripColombianDialCode("3001234567"), "3001234567");
+    assert.equal(stripColombianDialCode("5731234"), "5731234");
+  });
+});
+
+describe("findMatchingFreeTable", () => {
+  function makeTable(id: number, name: string, statusTab: "FREE" | "OCCUPIED" = "FREE"): TableDTO {
+    return { id, name, seats: 4, statusTab };
+  }
+
+  it("encuentra mesa libre quitando prefijo 'Mesa ' o '#' ('5' -> 'Mesa 5')", () => {
+    const tables: TableDTO[] = [
+      makeTable(1, "Mesa 1", "FREE"),
+      makeTable(5, "Mesa 5", "FREE"),
+      makeTable(6, "Mesa 6", "OCCUPIED"),
+    ];
+    assert.equal(findMatchingFreeTable("5", tables)?.id, 5);
+    assert.equal(findMatchingFreeTable("#5", tables)?.id, 5);
+    assert.equal(findMatchingFreeTable("  mesa   5 ", tables)?.id, 5);
+  });
+
+  it("normaliza tildes y mayúsculas en coincidencia exacta", () => {
+    const tables: TableDTO[] = [makeTable(10, "Salón 1", "FREE")];
+    assert.equal(findMatchingFreeTable("salon 1", tables)?.id, 10);
+  });
+
+  it("retorna null cuando la mesa coincidente está ocupada", () => {
+    const tables: TableDTO[] = [
+      makeTable(1, "Mesa 1", "FREE"),
+      makeTable(5, "Mesa 5", "OCCUPIED"),
+    ];
+    assert.equal(findMatchingFreeTable("5", tables), null);
+    assert.equal(findMatchingFreeTable("Mesa 5", tables), null);
+  });
+
+  it("retorna null cuando la coincidencia libre es ambigua", () => {
+    const tables: TableDTO[] = [
+      makeTable(1, "Mesa 5", "FREE"),
+      makeTable(2, "Mesa 5", "FREE"),
+    ];
+    assert.equal(findMatchingFreeTable("5", tables), null);
+    assert.equal(findMatchingFreeTable("Mesa 5", tables), null);
   });
 });
 

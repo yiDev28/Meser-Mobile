@@ -194,6 +194,7 @@ export interface WebOrderDraftDTO {
   customerName: string | null;
   customerPhone: string | null;
   customerAddress: string | null;
+  suggestedTable?: string | null;
   expiresAt: string;
 }
 

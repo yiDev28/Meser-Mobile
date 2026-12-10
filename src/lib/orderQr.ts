@@ -1,10 +1,12 @@
-import type { CartItem, MenuDTO, MenuItemDTO } from "./types";
+import type { CartItem, MenuDTO, MenuItemDTO, TableDTO } from "./types";
 
 export const ORDER_QR_MAX_BYTES = 4096;
 export const ORDER_QR_MAX_ITEMS = 50;
 export const ORDER_QR_MAX_QTY = 99;
 export const ORDER_QR_MAX_ITEM_NOTE = 50;
 export const ORDER_QR_MAX_ORDER_NOTE = 80;
+export const ORDER_QR_MAX_TABLE_HINT = 20;
+export const ORDER_QR_MAX_CUSTOMER_NAME = 60;
 
 const SENT_QR_REFS_STORAGE_KEY = "meser_sent_qr_refs_v1";
 const SENT_QR_REFS_TTL_MS = 6 * 60 * 60 * 1000; // 6 horas
@@ -18,6 +20,9 @@ export interface CustomerOrderQrPayload {
   r: string;
   i: Array<[number, number] | [number, number, string]>;
   n?: string;
+  ot?: "ONSITE" | "CARRY";
+  tb?: string;
+  cn?: string;
 }
 
 export type ParseCustomerOrderQrResult =
@@ -160,6 +165,36 @@ export function parseCustomerOrderQr(
     if (sanitized) cleanOrderNote = sanitized;
   }
 
+  let orderType: "ONSITE" | "CARRY" = "ONSITE";
+  if (obj.ot !== undefined) {
+    if (obj.ot !== "ONSITE" && obj.ot !== "CARRY") {
+      return { ok: false, error: "Tipo de pedido inválido en el código QR del pedido." };
+    }
+    orderType = obj.ot;
+  }
+
+  let cleanTable: string | undefined;
+  if (obj.tb !== undefined) {
+    if (typeof obj.tb !== "string") {
+      return { ok: false, error: "Mesa sugerida inválida en el código QR del pedido." };
+    }
+    if (orderType === "ONSITE") {
+      const sanitized = sanitizeNote(obj.tb, ORDER_QR_MAX_TABLE_HINT);
+      if (sanitized) cleanTable = sanitized;
+    }
+  }
+
+  let cleanCustomerName: string | undefined;
+  if (obj.cn !== undefined) {
+    if (typeof obj.cn !== "string") {
+      return { ok: false, error: "Nombre de cliente inválido en el código QR del pedido." };
+    }
+    if (orderType === "CARRY") {
+      const sanitized = sanitizeNote(obj.cn, ORDER_QR_MAX_CUSTOMER_NAME);
+      if (sanitized) cleanCustomerName = sanitized;
+    }
+  }
+
   const payload: CustomerOrderQrPayload = {
     t: "mo",
     v: 1,
@@ -167,10 +202,65 @@ export function parseCustomerOrderQr(
     m: obj.m,
     r: obj.r,
     i: cleanItems,
+    ot: orderType,
     ...(cleanOrderNote ? { n: cleanOrderNote } : {}),
+    ...(cleanTable ? { tb: cleanTable } : {}),
+    ...(cleanCustomerName ? { cn: cleanCustomerName } : {}),
   };
 
   return { ok: true, payload };
+}
+
+export function stripColombianDialCode(raw: string): string {
+  if (!raw) return "";
+  let cleaned = raw.replace(/[\s\-()]+/g, "");
+  if (cleaned.startsWith("+57")) {
+    cleaned = cleaned.slice(3);
+  } else if (cleaned.startsWith("0057")) {
+    cleaned = cleaned.slice(4);
+  }
+  let digits = cleaned.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("573")) {
+    digits = digits.slice(2);
+  }
+  return digits;
+}
+
+function normalizeTableLabel(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function stripTablePrefix(normalized: string): string {
+  return normalized.replace(/^(?:mesa\s+|#\s*)+/, "").trim();
+}
+
+export function findMatchingFreeTable(
+  suggestedTable: string | null | undefined,
+  tables: TableDTO[]
+): TableDTO | null {
+  if (!suggestedTable) return null;
+  const target = normalizeTableLabel(suggestedTable);
+  if (!target) return null;
+
+  const freeTables = tables.filter((t) => t.statusTab === "FREE");
+  if (freeTables.length === 0) return null;
+
+  const exactMatches = freeTables.filter((t) => normalizeTableLabel(t.name) === target);
+  if (exactMatches.length === 1) return exactMatches[0];
+  if (exactMatches.length > 1) return null;
+
+  const strippedTarget = stripTablePrefix(target);
+  if (!strippedTarget) return null;
+
+  const prefixMatches = freeTables.filter(
+    (t) => stripTablePrefix(normalizeTableLabel(t.name)) === strippedTarget
+  );
+  return prefixMatches.length === 1 ? prefixMatches[0] : null;
 }
 
 export function combineNotes(existing: string, incoming: string): string {

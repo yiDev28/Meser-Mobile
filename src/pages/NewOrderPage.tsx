@@ -14,10 +14,12 @@ import { ApiError, TABLE_OCCUPIED_CODE } from "../lib/api";
 import {
   ORDER_QR_MAX_QTY,
   combineNotes,
+  findMatchingFreeTable,
   findRecentlySentQrRef,
   parseCustomerOrderQr,
   recordSentQrRefs,
   resolveOrderQrItems,
+  stripColombianDialCode,
   type CustomerOrderQrPayload,
 } from "../lib/orderQr";
 import {
@@ -146,6 +148,7 @@ export default function NewOrderPage({
   const [codeInput, setCodeInput] = useState("");
   const [codeLoading, setCodeLoading] = useState(false);
   const [codeError, setCodeError] = useState("");
+  const [tableHint, setTableHint] = useState<string | null>(null);
   const [tableConflict, setTableConflict] = useState<{
     occupiedName: string;
     locationId?: number | null;
@@ -322,6 +325,7 @@ export default function NewOrderPage({
           const current = freshTables.find((t) => t.id === curTable);
           if (current && current.statusTab === "OCCUPIED") {
             setSelectedTable(null);
+            setTableHint(null);
             if (curStep >= 2) {
               setTableConflict({
                 occupiedName: current.name,
@@ -422,6 +426,27 @@ export default function NewOrderPage({
     }
   }, []);
 
+  function applySuggestedTable(rawSuggested: string | null | undefined): boolean {
+    const suggested = (rawSuggested ?? "").trim();
+    if (!suggested) {
+      setSelectedTable(null);
+      setTableHint(null);
+      return false;
+    }
+    const match = findMatchingFreeTable(suggested, tables);
+    if (match) {
+      const tableLabel = /^mesa\s+/i.test(match.name.trim())
+        ? match.name.trim()
+        : `Mesa ${match.name.trim()}`;
+      setSelectedTable(match.id);
+      setTableHint(`${tableLabel} preseleccionada (indicada por el cliente)`);
+      return true;
+    }
+    setSelectedTable(null);
+    setTableHint(`El cliente indicó: ${suggested}. Elige una mesa disponible.`);
+    return false;
+  }
+
   function applyScannedOrderQr(payload: CustomerOrderQrPayload, fromDuplicateConfirm = false) {
     if (scannedQrRefs.includes(payload.r)) {
       notify({ type: "info", message: "Este QR ya fue escaneado en este pedido." });
@@ -479,23 +504,32 @@ export default function NewOrderPage({
       );
     }
 
-    if (step === 0) {
+    const targetType = payload.ot ?? ORDER_CONST.ONSITE;
+    if (step === 0 || !changedType) {
       if (finishTimerRef.current !== null) {
         window.clearTimeout(finishTimerRef.current);
         finishTimerRef.current = null;
         setSentText(null);
         setCreatedOrderNumber(null);
       }
-      const onsiteType = types.find((t) => t.paramType === ORDER_CONST.ONSITE);
-      if (onsiteType) {
-        setChangedType(onsiteType);
-        setSelectedTable(null);
-        setDelivery({ name: "", address: "", phone: "" });
-        setStep(1);
+      const matchedType = types.find((t) => t.paramType === targetType);
+      if (matchedType) {
+        setChangedType(matchedType);
+        if (targetType === ORDER_CONST.CARRY) {
+          const cleanName = (payload.cn ?? "").trim();
+          setSelectedTable(null);
+          setTableHint(null);
+          setDelivery({ name: cleanName, address: "", phone: "" });
+          setStep(cleanName ? 2 : 1);
+        } else {
+          setDelivery({ name: "", address: "", phone: "" });
+          setStep(applySuggestedTable(payload.tb) ? 2 : 1);
+        }
       } else {
         if (!changedType && types[0]) {
           setChangedType(types[0]);
         }
+        setTableHint(null);
         setStep(2);
       }
     }
@@ -610,12 +644,12 @@ export default function NewOrderPage({
       setSelectedTable(null);
 
       const cleanName = (draft.customerName ?? "").trim();
-      const cleanPhone = (draft.customerPhone ?? "").replace(/\D/g, "").slice(0, 12);
+      const cleanPhone = stripColombianDialCode(draft.customerPhone ?? "").slice(0, 12);
       const cleanAddress = (draft.customerAddress ?? "").trim();
       setDelivery({
         name: cleanName,
-        phone: cleanPhone,
-        address: cleanAddress,
+        phone: draft.orderType === ORDER_CONST.DELIVERY ? cleanPhone : "",
+        address: draft.orderType === ORDER_CONST.DELIVERY ? cleanAddress : "",
       });
 
       setNotes((draft.notes ?? "").trim());
@@ -639,12 +673,15 @@ export default function NewOrderPage({
 
       const hasValidPhone = /^\d{7,}$/.test(cleanPhone);
       if (draft.orderType === ORDER_CONST.ONSITE) {
-        setStep(1);
+        setStep(applySuggestedTable(draft.suggestedTable) ? 2 : 1);
       } else if (draft.orderType === ORDER_CONST.DELIVERY) {
+        setTableHint(null);
         setStep(cleanName && hasValidPhone && cleanAddress ? 2 : 1);
       } else if (draft.orderType === ORDER_CONST.CARRY) {
+        setTableHint(null);
         setStep(cleanName ? 2 : 1);
       } else {
+        setTableHint(null);
         setStep(1);
       }
 
@@ -674,6 +711,7 @@ export default function NewOrderPage({
     }
     setChangedType(t);
     setSelectedTable(null);
+    setTableHint(null);
     setDelivery({ name: "", address: "", phone: "" });
     setError("");
     if (t.paramType === ORDER_CONST.ONSITE) {
@@ -900,6 +938,7 @@ export default function NewOrderPage({
     setStep(0);
     setChangedType(null);
     setSelectedTable(null);
+    setTableHint(null);
     setTableConflict(null);
     setDelivery({ name: "", address: "", phone: "" });
     setCart([]);
@@ -1087,6 +1126,21 @@ export default function NewOrderPage({
             </div>
           )}
 
+          {tableHint && (step === 1 || step === 2) && (
+            <div className="bg-info/12 border border-info/35 text-ink text-xs font-semibold px-3.5 py-2.5 rounded-[10px] mx-4 mt-3 flex items-start gap-2.5">
+              <InfoIcon className="w-4 h-4 text-info shrink-0 mt-0.5" />
+              <p className="flex-1 leading-snug">{tableHint}</p>
+              <button
+                type="button"
+                onClick={() => setTableHint(null)}
+                aria-label="Cerrar aviso de mesa"
+                className="w-6 h-6 rounded-[6px] text-ink-secondary hover:bg-surface-subtle flex items-center justify-center shrink-0 active:scale-95"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {step === 0 && (
             <section className="animate-fade space-y-3 px-4 pt-4">
               <div className="grid grid-cols-2 gap-2.5">
@@ -1183,6 +1237,7 @@ export default function NewOrderPage({
                   selected={selectedTable}
                   onSelect={(id) => {
                     setSelectedTable(id);
+                    setTableHint(null);
                     setError("");
                     setStep(2);
                   }}
@@ -1215,7 +1270,7 @@ export default function NewOrderPage({
                         onChange={(e) =>
                           setDelivery({
                             ...delivery,
-                            phone: e.target.value.replace(/\D/g, "").slice(0, 12),
+                            phone: stripColombianDialCode(e.target.value).slice(0, 12),
                           })
                         }
                       />
@@ -1959,6 +2014,7 @@ export default function NewOrderPage({
           onSelectTable={(t) => {
             const shouldSubmit = tableConflict.retrySubmit;
             setSelectedTable(t.id);
+            setTableHint(null);
             setTableConflict(null);
             setError("");
             if (shouldSubmit) {
