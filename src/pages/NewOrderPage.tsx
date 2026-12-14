@@ -1526,15 +1526,19 @@ export default function NewOrderPage({
                     return (
                       <div
                         key={item.id}
-                        className={`m-card overflow-hidden flex flex-col transition-all duration-150 ${
+                        onClick={() => setDetailItem(item)}
+                        className={`m-card overflow-hidden flex flex-col cursor-pointer transition-all duration-150 ${
                           inCart ? "ring-2 ring-brand/55" : ""
                         }`}
                       >
                         <div className="relative w-full aspect-[4/3] bg-surface-subtle overflow-hidden">
                           <button
                             type="button"
-                            onClick={() => addItem(item, 1, "")}
-                            aria-label={`Agregar ${item.product.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDetailItem(item);
+                            }}
+                            aria-label={`Ver detalle de ${item.product.name}`}
                             className="absolute inset-0 w-full h-full flex items-center justify-center active:opacity-90 cursor-pointer"
                           >
                             <RestaurantIcon className="w-7 h-7 text-ink-muted/45" />
@@ -1571,6 +1575,16 @@ export default function NewOrderPage({
                             <NotesIcon className="w-3.5 h-3.5 shrink-0" />
                             {!isCompact && <span>Nota</span>}
                           </button>
+
+                          <span
+                            aria-hidden="true"
+                            className={`absolute bottom-1.5 left-1.5 z-10 pointer-events-none inline-flex items-center justify-center gap-1 bg-black/65 text-white backdrop-blur-sm text-[11px] font-bold rounded-lg shadow-xs ${
+                              isCompact ? "p-1" : "px-2 py-0.5"
+                            }`}
+                          >
+                            <InfoIcon className="w-3.5 h-3.5 shrink-0" />
+                            {!isCompact && <span>Info</span>}
+                          </span>
                         </div>
 
                         <div
@@ -1578,23 +1592,13 @@ export default function NewOrderPage({
                             isCompact ? "p-2 gap-1.5" : "p-2.5 gap-2"
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-1">
-                            <p
-                              className={`font-bold text-ink leading-tight line-clamp-2 ${
-                                isCompact ? "text-xs" : "text-[13px]"
-                              }`}
-                            >
-                              {item.product.name}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => setDetailItem(item)}
-                              aria-label={`Ver detalle de ${item.product.name}`}
-                              className="w-6 h-6 -mr-1 -mt-0.5 rounded-[6px] text-ink-muted hover:text-ink hover:bg-surface-subtle flex items-center justify-center shrink-0 active:scale-95"
-                            >
-                              <InfoIcon className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                          <p
+                            className={`font-bold text-ink leading-tight line-clamp-2 ${
+                              isCompact ? "text-xs" : "text-[13px]"
+                            }`}
+                          >
+                            {item.product.name}
+                          </p>
 
                           <div className="mt-auto space-y-1.5">
                             <p
@@ -1606,10 +1610,16 @@ export default function NewOrderPage({
                             </p>
 
                             {inCart ? (
-                              <div className="flex items-center justify-between bg-surface-subtle rounded-[9px] p-0.5">
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="flex items-center justify-between bg-surface-subtle rounded-[9px] p-0.5"
+                              >
                                 <button
                                   type="button"
-                                  onClick={() => setQty(item.id, inCart.quantity - 1)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setQty(item.id, inCart.quantity - 1);
+                                  }}
                                   aria-label="Restar unidad"
                                   className={`${
                                     isCompact ? "h-7 w-7 rounded-[7px]" : "h-8 w-8 rounded-[8px]"
@@ -1626,7 +1636,10 @@ export default function NewOrderPage({
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => setQty(item.id, inCart.quantity + 1)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setQty(item.id, inCart.quantity + 1);
+                                  }}
                                   aria-label="Sumar unidad"
                                   className={`${
                                     isCompact ? "h-7 w-7 rounded-[7px]" : "h-8 w-8 rounded-[8px]"
@@ -1638,7 +1651,10 @@ export default function NewOrderPage({
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => addItem(item, 1, "")}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  addItem(item, 1, "");
+                                }}
                                 aria-label={`Agregar ${item.product.name}`}
                                 className={`w-full ${
                                   isCompact

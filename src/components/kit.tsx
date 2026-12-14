@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { OrderDTO, TableDTO } from "../lib/types";
 import type { PendingOrder } from "../lib/cache";
@@ -389,6 +389,20 @@ function useKeyboardSafeHeight(enabled: boolean): { height: number | null; kbOpe
   return state;
 }
 
+const SHEET_DISMISS_DISTANCE = 80;
+const SHEET_DISMISS_VELOCITY = 0.55;
+const SHEET_DISMISS_MIN_FLICK_DISTANCE = 28;
+const SHEET_DRAG_THRESHOLD = 8;
+
+function hasScrolledAncestor(target: EventTarget | null, root: HTMLElement): boolean {
+  let el = target instanceof HTMLElement ? target : null;
+  while (el && el !== root) {
+    if (el.scrollTop > 0) return true;
+    el = el.parentElement;
+  }
+  return root.scrollTop > 0;
+}
+
 export function Sheet({
   open,
   onClose,
@@ -400,13 +414,269 @@ export function Sheet({
   keyboardAware?: boolean;
   children: ReactNode;
 }) {
-  const { height: visibleH, kbOpen } = useKeyboardSafeHeight(open && keyboardAware);
-
   if (!open) return null;
+  return (
+    <SheetPortal onClose={onClose} keyboardAware={keyboardAware}>
+      {children}
+    </SheetPortal>
+  );
+}
+
+function SheetPortal({
+  onClose,
+  keyboardAware,
+  children,
+}: {
+  onClose: () => void;
+  keyboardAware: boolean;
+  children: ReactNode;
+}) {
+  const { height: visibleH, kbOpen } = useKeyboardSafeHeight(keyboardAware);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const handleRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [sheetHeight, setSheetHeight] = useState(360);
+
+  const closingRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const dragYRef = useRef(0);
+  const gestureRef = useRef<{
+    active: boolean;
+    fromHandle: boolean;
+    decision: "pending" | "drag" | "scroll";
+    startX: number;
+    startY: number;
+    lastY: number;
+    lastTime: number;
+    prevY: number;
+    prevTime: number;
+    pointerId: number | null;
+  }>({
+    active: false,
+    fromHandle: false,
+    decision: "pending",
+    startX: 0,
+    startY: 0,
+    lastY: 0,
+    lastTime: 0,
+    prevY: 0,
+    prevTime: 0,
+    pointerId: null,
+  });
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  const finishDragRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    finishDragRef.current = () => {
+      const g = gestureRef.current;
+      if (!g.active) return;
+      const wasDragging = g.decision === "drag";
+      const finalDragY = dragYRef.current;
+      const dt = g.lastTime - g.prevTime;
+      const velocity = dt > 0 ? (g.lastY - g.prevY) / dt : 0;
+
+      g.active = false;
+      g.decision = "pending";
+      g.pointerId = null;
+
+      if (!wasDragging) return;
+
+      if (
+        finalDragY >= SHEET_DISMISS_DISTANCE ||
+        (finalDragY >= SHEET_DISMISS_MIN_FLICK_DISTANCE && velocity > SHEET_DISMISS_VELOCITY)
+      ) {
+        if (closingRef.current) return;
+        closingRef.current = true;
+        setDragging(false);
+        setClosing(true);
+        if (closeTimerRef.current !== null) {
+          window.clearTimeout(closeTimerRef.current);
+        }
+        closeTimerRef.current = window.setTimeout(() => {
+          closeTimerRef.current = null;
+          closingRef.current = false;
+          dragYRef.current = 0;
+          setDragY(0);
+          setClosing(false);
+          onCloseRef.current();
+        }, 180);
+      } else {
+        dragYRef.current = 0;
+        setDragging(false);
+        setDragY(0);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const sheetEl = sheetRef.current;
+    if (!sheetEl) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (closingRef.current || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const handleEl = handleRef.current;
+      const fromHandle = Boolean(
+        handleEl && e.target instanceof Node && handleEl.contains(e.target)
+      );
+      if (!fromHandle && hasScrolledAncestor(e.target, sheetEl)) return;
+
+      const now = performance.now();
+      gestureRef.current = {
+        active: true,
+        fromHandle,
+        decision: fromHandle ? "drag" : "pending",
+        startX: touch.clientX,
+        startY: touch.clientY,
+        lastY: touch.clientY,
+        lastTime: now,
+        prevY: touch.clientY,
+        prevTime: now,
+        pointerId: null,
+      };
+      if (fromHandle) {
+        setSheetHeight(Math.max(sheetEl.offsetHeight, 240));
+        setDragging(true);
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const g = gestureRef.current;
+      if (!g.active || closingRef.current || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - g.startX;
+      const dy = touch.clientY - g.startY;
+
+      if (g.decision === "scroll") return;
+
+      if (g.decision === "pending") {
+        if (
+          sheetEl.scrollTop > 0 ||
+          dy < -6 ||
+          (Math.abs(dx) > SHEET_DRAG_THRESHOLD && Math.abs(dx) >= Math.abs(dy))
+        ) {
+          g.decision = "scroll";
+          return;
+        }
+        if (dy > SHEET_DRAG_THRESHOLD && dy > Math.abs(dx) && sheetEl.scrollTop <= 0) {
+          g.decision = "drag";
+          setSheetHeight(Math.max(sheetEl.offsetHeight, 240));
+          setDragging(true);
+        } else {
+          return;
+        }
+      }
+
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+      const nextY = Math.max(0, dy);
+      const now = performance.now();
+      if (now - g.lastTime >= 16) {
+        g.prevY = g.lastY;
+        g.prevTime = g.lastTime;
+      }
+      g.lastY = touch.clientY;
+      g.lastTime = now;
+      dragYRef.current = nextY;
+      setDragY(nextY);
+    };
+
+    const onTouchEnd = () => {
+      finishDragRef.current();
+    };
+
+    sheetEl.addEventListener("touchstart", onTouchStart, { passive: true });
+    sheetEl.addEventListener("touchmove", onTouchMove, { passive: false });
+    sheetEl.addEventListener("touchend", onTouchEnd, { passive: true });
+    sheetEl.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      sheetEl.removeEventListener("touchstart", onTouchStart);
+      sheetEl.removeEventListener("touchmove", onTouchMove);
+      sheetEl.removeEventListener("touchend", onTouchEnd);
+      sheetEl.removeEventListener("touchcancel", onTouchEnd);
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      closingRef.current = false;
+      dragYRef.current = 0;
+      gestureRef.current.active = false;
+      gestureRef.current.decision = "pending";
+      gestureRef.current.pointerId = null;
+    };
+  }, []);
+
+  const handleMousePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || e.button !== 0 || closingRef.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const now = performance.now();
+    gestureRef.current = {
+      active: true,
+      fromHandle: true,
+      decision: "drag",
+      startX: e.clientX,
+      startY: e.clientY,
+      lastY: e.clientY,
+      lastTime: now,
+      prevY: e.clientY,
+      prevTime: now,
+      pointerId: e.pointerId,
+    };
+    setSheetHeight(Math.max(sheetRef.current?.offsetHeight ?? 360, 240));
+    setDragging(true);
+  };
+
+  const handleMousePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (!g.active || g.pointerId !== e.pointerId || closingRef.current) return;
+    const nextY = Math.max(0, e.clientY - g.startY);
+    const now = performance.now();
+    if (now - g.lastTime >= 16) {
+      g.prevY = g.lastY;
+      g.prevTime = g.lastTime;
+    }
+    g.lastY = e.clientY;
+    g.lastTime = now;
+    dragYRef.current = nextY;
+    setDragY(nextY);
+  };
+
+  const handleMousePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (gestureRef.current.pointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    finishDragRef.current();
+  };
+
+  const backdropOpacity = closing
+    ? 0
+    : dragY > 0
+      ? Math.max(0, 1 - dragY / sheetHeight)
+      : undefined;
 
   return createPortal(
     <div className="fixed inset-0 z-[60]">
-      <div className="absolute inset-0 bg-black/50 animate-fade" onClick={onClose} />
+      <div
+        className="absolute inset-0 bg-black/50 animate-fade"
+        style={{
+          opacity: backdropOpacity,
+          transition: dragging ? "none" : "opacity 200ms ease-out",
+        }}
+        onClick={() => {
+          if (!closingRef.current) onClose();
+        }}
+      />
       <div
         className="absolute inset-x-0 top-0 flex flex-col justify-end pointer-events-none"
         style={{
@@ -415,14 +685,35 @@ export function Sheet({
         }}
       >
         <div
-          className="pointer-events-auto w-full m-glass-sheet rounded-t-2xl px-5 pt-3 animate-sheet-up max-h-[88%] overflow-y-auto"
+          ref={sheetRef}
+          className="pointer-events-auto w-full m-glass-sheet rounded-t-2xl px-5 animate-sheet-up max-h-[88%] overflow-y-auto"
           style={{
             paddingBottom: kbOpen
               ? "14px"
               : "min(max(var(--safe-bottom), 20px), 40px)",
+            transform: closing
+              ? "translateY(100%)"
+              : dragY > 0
+                ? `translateY(${dragY}px)`
+                : "translateY(0)",
+            transition: dragging
+              ? "none"
+              : closing
+                ? "transform 180ms cubic-bezier(0.32, 0.72, 0, 1)"
+                : "transform 200ms cubic-bezier(0.32, 0.72, 0, 1)",
           }}
         >
-          <div className="w-10 h-1 rounded-full bg-divider mx-auto mb-4" aria-hidden="true" />
+          <div
+            ref={handleRef}
+            onPointerDown={handleMousePointerDown}
+            onPointerMove={handleMousePointerMove}
+            onPointerUp={handleMousePointerUp}
+            onPointerCancel={handleMousePointerUp}
+            className="pt-3 pb-3 -mx-5 px-5 mb-1 cursor-grab active:cursor-grabbing touch-none select-none"
+            style={{ touchAction: "none" }}
+          >
+            <div className="w-12 h-1.5 rounded-full bg-ink-muted/35 mx-auto" aria-hidden="true" />
+          </div>
           <div className="app-width pb-1">{children}</div>
         </div>
       </div>
