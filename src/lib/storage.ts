@@ -10,6 +10,7 @@ export interface StoredConnection {
   port: number;
   clientId: string;
   clientName: string;
+  clientLogo?: string | null;
 }
 
 export async function getConnection(): Promise<StoredConnection | null> {
@@ -32,6 +33,7 @@ export async function saveConnectionFromInfo(info: ConnectionInfo): Promise<void
     port: info.port,
     clientId: info.clientId ?? "",
     clientName: info.clientName ?? "",
+    clientLogo: info.clientLogo ?? null,
   });
 }
 

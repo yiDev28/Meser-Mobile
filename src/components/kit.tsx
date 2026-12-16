@@ -30,6 +30,8 @@ export function TopBar({
   right,
   large,
   variant = "brand",
+  logoUrl,
+  logoAlt,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
@@ -37,8 +39,13 @@ export function TopBar({
   right?: ReactNode;
   large?: boolean;
   variant?: "default" | "brand";
+  logoUrl?: string | null;
+  logoAlt?: string;
 }) {
   const brand = variant === "brand";
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+  const showClientLogo = Boolean(logoUrl && failedLogoUrl !== logoUrl);
+
   return (
     <header
       className={`sticky top-0 z-10 safe-top-compact ${
@@ -55,13 +62,23 @@ export function TopBar({
         {left && <div className="shrink-0">{left}</div>}
         <div className={`min-w-0 ${left || right ? "flex-1" : ""}`}>
           <div className="flex items-start gap-2.5 min-w-0">
-            {brand && (
-              <img
-                src="/logo-marca.png"
-                alt="Meser"
-                className="w-7 h-7 mt-0.5 rounded-[8px] bg-white shrink-0 shadow-xs"
-              />
-            )}
+            {brand &&
+              (showClientLogo ? (
+                <div className="w-8 h-8 mt-0.5 rounded-[9px] bg-white p-0.5 flex items-center justify-center shrink-0 shadow-xs ring-1 ring-black/10">
+                  <img
+                    src={logoUrl!}
+                    alt={logoAlt || "Logo del establecimiento"}
+                    onError={() => setFailedLogoUrl(logoUrl ?? null)}
+                    className="w-full h-full object-contain rounded-[7px]"
+                  />
+                </div>
+              ) : (
+                <img
+                  src="/logo-marca.png"
+                  alt="Meser"
+                  className="w-7 h-7 mt-0.5 rounded-[8px] bg-white shrink-0 shadow-xs"
+                />
+              ))}
             <h1
               className={`leading-snug tracking-[-0.02em] break-words ${
                 large ? "text-2xl font-black" : "text-[17px] font-extrabold"

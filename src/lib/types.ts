@@ -12,6 +12,7 @@ export interface ConnectionInfo {
   port: number;
   clientId: string | null;
   clientName: string | null;
+  clientLogo?: string | null;
   terminalMode?: string;
   terminalName?: string;
   duplicateBlocked?: boolean;

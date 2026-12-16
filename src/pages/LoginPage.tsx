@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
 import { Button, Input, Spinner, Toast } from "../components/ui";
 import { ServerStatus, Sheet, ThemeIconButton } from "../components/kit";
-import { ApiError } from "../lib/api";
+import { ApiError, imageUrl } from "../lib/api";
 import { getLastUser, saveLastUser } from "../lib/storage";
 import { LockIcon, LoginIcon, PersonIcon } from "../components/icons";
 
@@ -15,6 +15,11 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [showServerConfirm, setShowServerConfirm] = useState(false);
   const [serverState, setServerState] = useState<"online" | "offline" | "connecting">("connecting");
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+
+  const clientLogoUrl =
+    api && connection?.clientLogo ? imageUrl(api.base, connection.clientLogo) : null;
+  const showClientLogo = Boolean(clientLogoUrl && failedLogoUrl !== clientLogoUrl);
 
   useEffect(() => {
     void getLastUser().then((u) => {
@@ -72,11 +77,22 @@ export default function LoginPage() {
         <div className="app-width flex flex-col flex-1 justify-between">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0 flex-1">
-              <img
-                src="/logo-marca.png"
-                alt="Meser"
-                className="w-12 h-12 shrink-0 rounded-2xl bg-white shadow-xs"
-              />
+              {showClientLogo ? (
+                <div className="w-12 h-12 shrink-0 rounded-2xl bg-white p-1 flex items-center justify-center shadow-xs">
+                  <img
+                    src={clientLogoUrl!}
+                    alt={connection?.clientName || "Logo del establecimiento"}
+                    onError={() => setFailedLogoUrl(clientLogoUrl)}
+                    className="w-full h-full object-contain rounded-xl"
+                  />
+                </div>
+              ) : (
+                <img
+                  src="/logo-marca.png"
+                  alt="Meser"
+                  className="w-12 h-12 shrink-0 rounded-2xl bg-white shadow-xs"
+                />
+              )}
               <div className="min-w-0 flex-1">
                 <h1 className="text-white text-2xl font-black leading-tight tracking-[-0.02em] break-words">
                   {connection?.clientName || "Meser"}
@@ -168,7 +184,7 @@ export default function LoginPage() {
             </p>
           )}
 
-          <div className="mt-auto pt-6">
+          <div className="mt-auto pt-6 space-y-3">
             <div className="border-t border-divider pt-4">
               <button
                 type="button"
@@ -177,6 +193,10 @@ export default function LoginPage() {
               >
                 Cambiar de servidor
               </button>
+            </div>
+            <div className="flex items-center justify-center gap-1.5 text-[11px] text-ink-muted">
+              <img src="/logo-marca.png" alt="Meser" className="w-3.5 h-3.5 rounded-sm shrink-0" />
+              <span>Impulsado por Meser</span>
             </div>
           </div>
         </div>

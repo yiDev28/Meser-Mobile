@@ -84,6 +84,7 @@ export default function ConnectPage() {
         port: Number(port),
         clientId: validated.idCliente,
         clientName: validated.name,
+        clientLogo: info.clientLogo ?? validated.imagePath ?? null,
       });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "No se pudo validar el NIT.");
@@ -130,6 +131,7 @@ export default function ConnectPage() {
         port: s.port,
         clientId: s.clientId,
         clientName: s.clientName,
+        clientLogo: s.clientLogo ?? null,
       });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "No se pudo conectar.");

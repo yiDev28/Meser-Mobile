@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import type { OrderDTO } from "../lib/types";
-import { ApiError } from "../lib/api";
+import { ApiError, imageUrl } from "../lib/api";
 import {
   getCachedOrders,
   getPendingOrders,
@@ -474,6 +474,9 @@ export default function AppShell() {
     return () => ro.disconnect();
   }, []);
 
+  const clientLogoUrl =
+    api && connection?.clientLogo ? imageUrl(api.base, connection.clientLogo) : null;
+
   return (
     <div className="min-h-screen flex flex-col bg-transparent">
       <div ref={topBarRef} className="fixed top-0 inset-x-0 z-40">
@@ -481,6 +484,8 @@ export default function AppShell() {
           variant="brand"
           title={header.title}
           subtitle={header.subtitle}
+          logoUrl={clientLogoUrl}
+          logoAlt={connection?.clientName || "Meser"}
           left={
             showBack ? (
               <button
@@ -644,6 +649,7 @@ export default function AppShell() {
         </div>
 
         <div className="mt-4 flex items-center justify-center gap-2 text-xs text-ink-muted tabular-nums">
+          <img src="/logo-marca.png" alt="Meser" className="w-4 h-4 rounded shrink-0" />
           <span>Meser Mobile v{APP_VERSION}</span>
           {!availableUpdate && (
             <>

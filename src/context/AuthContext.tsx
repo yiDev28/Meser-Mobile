@@ -119,10 +119,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             port: found.port,
             clientId: found.clientId || current.clientId,
             clientName: found.clientName || current.clientName,
+            clientLogo: found.clientLogo ?? current.clientLogo ?? null,
           };
 
           const hostChanged = updated.host !== current.host || updated.port !== current.port;
-          if (hostChanged || updated.clientId !== current.clientId || updated.clientName !== current.clientName) {
+          if (
+            hostChanged ||
+            updated.clientId !== current.clientId ||
+            updated.clientName !== current.clientName ||
+            (updated.clientLogo ?? null) !== (current.clientLogo ?? null)
+          ) {
             connectionRef.current = updated;
             await saveConnection(updated);
             setConnection(updated);
@@ -192,6 +198,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api?.setToken(session?.token ?? null);
   }, [api, session]);
 
+  const hasConnection = Boolean(connection);
+  const connHost = connection?.host ?? "";
+  const connPort = connection?.port ?? 0;
+
+  useEffect(() => {
+    if (!api || !hasConnection) return;
+    let alive = true;
+    void api
+      .getInfo()
+      .then((info) => {
+        if (!alive) return;
+        const current = connectionRef.current;
+        if (!current) return;
+        const nextName = info.clientName ?? current.clientName;
+        const nextLogo = info.clientLogo !== undefined ? info.clientLogo : (current.clientLogo ?? null);
+        const nextClientId = info.clientId || current.clientId;
+        if (
+          nextName !== current.clientName ||
+          (nextLogo ?? null) !== (current.clientLogo ?? null) ||
+          nextClientId !== current.clientId
+        ) {
+          const updated: StoredConnection = {
+            ...current,
+            clientId: nextClientId,
+            clientName: nextName,
+            clientLogo: nextLogo,
+          };
+          connectionRef.current = updated;
+          void saveConnection(updated);
+          setConnection(updated);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [api, hasConnection, connHost, connPort]);
+
   const navigate = useCallback((next: Screen) => {
     setScreen(next);
     window.scrollTo(0, 0);
@@ -227,15 +271,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ): Promise<SessionUser> => {
       if (!connection || !api) throw new Error("Sin conexión configurada");
       let idClient = connection.clientId;
-      if (!idClient) {
+      if (!idClient || connection.clientLogo === undefined) {
         const info = await api.getInfo();
-        idClient = info.clientId ?? "";
-        if (info.clientId || info.clientName) {
+        idClient = idClient || (info.clientId ?? "");
+        const nextName = info.clientName ?? connection.clientName;
+        const nextLogo = info.clientLogo !== undefined ? info.clientLogo : (connection.clientLogo ?? null);
+        if (
+          idClient !== connection.clientId ||
+          nextName !== connection.clientName ||
+          (nextLogo ?? null) !== (connection.clientLogo ?? null)
+        ) {
           const updated: StoredConnection = {
             host: connection.host,
             port: connection.port,
             clientId: idClient,
-            clientName: info.clientName ?? connection.clientName,
+            clientName: nextName,
+            clientLogo: nextLogo,
           };
           await saveConnection(updated);
           setConnection(updated);
