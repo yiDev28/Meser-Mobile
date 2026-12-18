@@ -11,13 +11,18 @@ import {
 } from "../lib/cache";
 import { cacheProductImages, hydrateImageCache, imageCandidates } from "../lib/images";
 import { ApiError, TABLE_OCCUPIED_CODE } from "../lib/api";
+import { rankAndFilterMenuItems } from "../lib/catalogSearch";
+import { useCatalogViewPrefs } from "../hooks/useCatalogViewPrefs";
+import { CatalogViewToolbar } from "../components/CatalogViewToolbar";
 import {
   ORDER_QR_MAX_QTY,
   combineNotes,
+  findMatchingFreeTable,
   findRecentlySentQrRef,
   parseCustomerOrderQr,
   recordSentQrRefs,
   resolveOrderQrItems,
+  stripColombianDialCode,
   type CustomerOrderQrPayload,
 } from "../lib/orderQr";
 import {
@@ -106,8 +111,15 @@ export default function NewOrderPage({
   active: boolean;
   catalogSignal?: { kind: "tables" | "full"; nonce: number } | null;
 }) {
-  const { api, connection, session, navigate, notify } = useAuth();
+  const { api, connection, session, navigate, notify, handleAuthError } = useAuth();
   const { resolvedTheme } = useTheme();
+  const {
+    viewLayout,
+    cardsColumns,
+    columnOptions,
+    setViewLayout,
+    setCardsColumns,
+  } = useCatalogViewPrefs();
 
   const [step, setStep] = useState(0);
   const [types, setTypes] = useState<OrderTypeDTO[]>([]);
@@ -146,6 +158,7 @@ export default function NewOrderPage({
   const [codeInput, setCodeInput] = useState("");
   const [codeLoading, setCodeLoading] = useState(false);
   const [codeError, setCodeError] = useState("");
+  const [tableHint, setTableHint] = useState<string | null>(null);
   const [tableConflict, setTableConflict] = useState<{
     occupiedName: string;
     locationId?: number | null;
@@ -283,6 +296,10 @@ export default function NewOrderPage({
       ).catch(() => undefined);
       void saveCatalog({ menu: menuData, types: typesData, tables: tablesData }).catch(() => undefined);
     } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        handleAuthError(e);
+        return;
+      }
       setOffline(true);
       if (!cached.menu) {
         setError(
@@ -292,7 +309,7 @@ export default function NewOrderPage({
     } finally {
       setLoading(false);
     }
-  }, [api, session, applyCatalog]);
+  }, [api, session, applyCatalog, handleAuthError]);
 
   useEffect(() => {
     if (active) void loadCatalog();
@@ -322,6 +339,7 @@ export default function NewOrderPage({
           const current = freshTables.find((t) => t.id === curTable);
           if (current && current.statusTab === "OCCUPIED") {
             setSelectedTable(null);
+            setTableHint(null);
             if (curStep >= 2) {
               setTableConflict({
                 occupiedName: current.name,
@@ -365,13 +383,10 @@ export default function NewOrderPage({
     [cart]
   );
 
-  const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-
   const visibleItems = useMemo<MenuItemDTO[]>(() => {
     if (!menu) return [];
     const byName = (a: MenuItemDTO, b: MenuItemDTO) => a.product.name.localeCompare(b.product.name, "es");
-    const q = norm(search.trim());
-    if (q !== "") return menu.menuItems.filter((it) => norm(it.product.name).includes(q)).sort(byName);
+    if (search.trim() !== "") return rankAndFilterMenuItems(menu.menuItems, search);
     if (activeCategory === POPULAR_ID) return popular;
     if (activeCategory === null) return [...menu.menuItems].sort(byName);
     return menu.menuItems
@@ -411,6 +426,12 @@ export default function NewOrderPage({
     setCart((prev) => prev.map((it) => (it.menuItem.id === id ? { ...it, notes: value } : it)));
   }
 
+  function openItemNote(item: MenuItemDTO) {
+    const existing = findInCart(item.id);
+    setNoteDraft(existing?.notes ?? "");
+    setNoteOpenId(item.id);
+  }
+
   const stopQrScan = useCallback(async () => {
     const activeScan = scanSessionRef.current;
     scanSessionRef.current = null;
@@ -421,6 +442,27 @@ export default function NewOrderPage({
       setScanningQr(false);
     }
   }, []);
+
+  function applySuggestedTable(rawSuggested: string | null | undefined): boolean {
+    const suggested = (rawSuggested ?? "").trim();
+    if (!suggested) {
+      setSelectedTable(null);
+      setTableHint(null);
+      return false;
+    }
+    const match = findMatchingFreeTable(suggested, tables);
+    if (match) {
+      const tableLabel = /^mesa\s+/i.test(match.name.trim())
+        ? match.name.trim()
+        : `Mesa ${match.name.trim()}`;
+      setSelectedTable(match.id);
+      setTableHint(`${tableLabel} preseleccionada (indicada por el cliente)`);
+      return true;
+    }
+    setSelectedTable(null);
+    setTableHint(`El cliente indicó: ${suggested}. Elige una mesa disponible.`);
+    return false;
+  }
 
   function applyScannedOrderQr(payload: CustomerOrderQrPayload, fromDuplicateConfirm = false) {
     if (scannedQrRefs.includes(payload.r)) {
@@ -479,23 +521,32 @@ export default function NewOrderPage({
       );
     }
 
-    if (step === 0) {
+    const targetType = payload.ot ?? ORDER_CONST.ONSITE;
+    if (step === 0 || !changedType) {
       if (finishTimerRef.current !== null) {
         window.clearTimeout(finishTimerRef.current);
         finishTimerRef.current = null;
         setSentText(null);
         setCreatedOrderNumber(null);
       }
-      const onsiteType = types.find((t) => t.paramType === ORDER_CONST.ONSITE);
-      if (onsiteType) {
-        setChangedType(onsiteType);
-        setSelectedTable(null);
-        setDelivery({ name: "", address: "", phone: "" });
-        setStep(1);
+      const matchedType = types.find((t) => t.paramType === targetType);
+      if (matchedType) {
+        setChangedType(matchedType);
+        if (targetType === ORDER_CONST.CARRY) {
+          const cleanName = (payload.cn ?? "").trim();
+          setSelectedTable(null);
+          setTableHint(null);
+          setDelivery({ name: cleanName, address: "", phone: "" });
+          setStep(cleanName ? 2 : 1);
+        } else {
+          setDelivery({ name: "", address: "", phone: "" });
+          setStep(applySuggestedTable(payload.tb) ? 2 : 1);
+        }
       } else {
         if (!changedType && types[0]) {
           setChangedType(types[0]);
         }
+        setTableHint(null);
         setStep(2);
       }
     }
@@ -610,12 +661,12 @@ export default function NewOrderPage({
       setSelectedTable(null);
 
       const cleanName = (draft.customerName ?? "").trim();
-      const cleanPhone = (draft.customerPhone ?? "").replace(/\D/g, "").slice(0, 12);
+      const cleanPhone = stripColombianDialCode(draft.customerPhone ?? "").slice(0, 12);
       const cleanAddress = (draft.customerAddress ?? "").trim();
       setDelivery({
         name: cleanName,
-        phone: cleanPhone,
-        address: cleanAddress,
+        phone: draft.orderType === ORDER_CONST.DELIVERY ? cleanPhone : "",
+        address: draft.orderType === ORDER_CONST.DELIVERY ? cleanAddress : "",
       });
 
       setNotes((draft.notes ?? "").trim());
@@ -639,12 +690,15 @@ export default function NewOrderPage({
 
       const hasValidPhone = /^\d{7,}$/.test(cleanPhone);
       if (draft.orderType === ORDER_CONST.ONSITE) {
-        setStep(1);
+        setStep(applySuggestedTable(draft.suggestedTable) ? 2 : 1);
       } else if (draft.orderType === ORDER_CONST.DELIVERY) {
+        setTableHint(null);
         setStep(cleanName && hasValidPhone && cleanAddress ? 2 : 1);
       } else if (draft.orderType === ORDER_CONST.CARRY) {
+        setTableHint(null);
         setStep(cleanName ? 2 : 1);
       } else {
+        setTableHint(null);
         setStep(1);
       }
 
@@ -656,7 +710,7 @@ export default function NewOrderPage({
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
         setCodeSheetOpen(false);
-        navigate({ name: "login" });
+        handleAuthError(e);
         return;
       }
       setCodeError(e instanceof ApiError ? e.message : "No se pudo consultar el código.");
@@ -674,6 +728,7 @@ export default function NewOrderPage({
     }
     setChangedType(t);
     setSelectedTable(null);
+    setTableHint(null);
     setDelivery({ name: "", address: "", phone: "" });
     setError("");
     if (t.paramType === ORDER_CONST.ONSITE) {
@@ -809,7 +864,8 @@ export default function NewOrderPage({
     } catch (e) {
       submittingRef.current = false;
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-        navigate({ name: "login" });
+        setSending(false);
+        handleAuthError(e);
         return;
       }
       if (
@@ -900,6 +956,7 @@ export default function NewOrderPage({
     setStep(0);
     setChangedType(null);
     setSelectedTable(null);
+    setTableHint(null);
     setTableConflict(null);
     setDelivery({ name: "", address: "", phone: "" });
     setCart([]);
@@ -1087,6 +1144,21 @@ export default function NewOrderPage({
             </div>
           )}
 
+          {tableHint && (step === 1 || step === 2) && (
+            <div className="bg-info/12 border border-info/35 text-ink text-xs font-semibold px-3.5 py-2.5 rounded-[10px] mx-4 mt-3 flex items-start gap-2.5">
+              <InfoIcon className="w-4 h-4 text-info shrink-0 mt-0.5" />
+              <p className="flex-1 leading-snug">{tableHint}</p>
+              <button
+                type="button"
+                onClick={() => setTableHint(null)}
+                aria-label="Cerrar aviso de mesa"
+                className="w-6 h-6 rounded-[6px] text-ink-secondary hover:bg-surface-subtle flex items-center justify-center shrink-0 active:scale-95"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {step === 0 && (
             <section className="animate-fade space-y-3 px-4 pt-4">
               <div className="grid grid-cols-2 gap-2.5">
@@ -1183,6 +1255,7 @@ export default function NewOrderPage({
                   selected={selectedTable}
                   onSelect={(id) => {
                     setSelectedTable(id);
+                    setTableHint(null);
                     setError("");
                     setStep(2);
                   }}
@@ -1215,7 +1288,7 @@ export default function NewOrderPage({
                         onChange={(e) =>
                           setDelivery({
                             ...delivery,
-                            phone: e.target.value.replace(/\D/g, "").slice(0, 12),
+                            phone: stripColombianDialCode(e.target.value).slice(0, 12),
                           })
                         }
                       />
@@ -1316,13 +1389,26 @@ export default function NewOrderPage({
                 </div>
               )}
 
+              <div className="flex items-center justify-between gap-2">
+                <CatalogViewToolbar
+                  layout={viewLayout}
+                  columns={cardsColumns}
+                  columnOptions={columnOptions}
+                  onChangeLayout={setViewLayout}
+                  onChangeColumns={setCardsColumns}
+                />
+                <span className="text-[11px] font-semibold text-ink-muted tabular-nums shrink-0">
+                  {visibleItems.length} {visibleItems.length === 1 ? "producto" : "productos"}
+                </span>
+              </div>
+
               {visibleItems.length === 0 ? (
                 <p className="text-sm text-ink-secondary py-10 text-center">
                   {search.trim()
                     ? `Sin resultados para "${search.trim()}".`
                     : "No hay productos en esta categoría."}
                 </p>
-              ) : (
+              ) : viewLayout === "list" ? (
                 <div className="grid gap-2.5 tab:grid-cols-2 wide:grid-cols-3">
                   {visibleItems.map((item) => {
                     const inCart = findInCart(item.id);
@@ -1409,10 +1495,7 @@ export default function NewOrderPage({
                               {inCart && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setNoteDraft(inCart.notes);
-                                    setNoteOpenId(item.id);
-                                  }}
+                                  onClick={() => openItemNote(item)}
                                   className={`inline-flex items-center gap-1.5 rounded-[8px] min-h-[32px] px-2.5 py-1 text-xs font-bold transition-colors duration-150 shrink-0 active:scale-95 ${
                                     inCart.notes
                                       ? "m-brand-gradient"
@@ -1424,6 +1507,170 @@ export default function NewOrderPage({
                                 </button>
                               )}
                             </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className={
+                    cardsColumns === 4
+                      ? "grid grid-cols-4 gap-2"
+                      : cardsColumns === 3
+                        ? "grid grid-cols-3 gap-2"
+                        : "grid grid-cols-2 gap-2.5"
+                  }
+                >
+                  {visibleItems.map((item) => {
+                    const inCart = findInCart(item.id);
+                    const img = imageCandidates(api?.base ?? "", item.product);
+                    const isCompact = cardsColumns >= 3;
+                    const hasNote = Boolean(inCart?.notes?.trim());
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => setDetailItem(item)}
+                        className={`m-card overflow-hidden flex flex-col cursor-pointer transition-all duration-150 ${
+                          inCart ? "ring-2 ring-brand/55" : ""
+                        }`}
+                      >
+                        <div className="relative w-full aspect-[4/3] bg-surface-subtle overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDetailItem(item);
+                            }}
+                            aria-label={`Ver detalle de ${item.product.name}`}
+                            className="absolute inset-0 w-full h-full flex items-center justify-center active:opacity-90 cursor-pointer"
+                          >
+                            <RestaurantIcon className="w-7 h-7 text-ink-muted/45" />
+                            {img.length > 0 && (
+                              <ProductImage
+                                srcs={img}
+                                alt={item.product.name}
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
+                            )}
+                          </button>
+
+                          {inCart && (
+                            <span className="absolute top-1.5 left-1.5 z-10 pointer-events-none px-1.5 py-0.5 rounded-[7px] m-brand-gradient text-[11px] font-black tabular-nums shadow-xs">
+                              ×{inCart.quantity}
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openItemNote(item);
+                            }}
+                            aria-label={hasNote ? `Editar nota de ${item.product.name}` : `Agregar nota a ${item.product.name}`}
+                            className={`absolute top-1.5 right-1.5 z-10 inline-flex items-center justify-center rounded-[8px] font-bold transition-all duration-150 active:scale-95 ${
+                              isCompact ? "w-7 h-7" : "h-7 px-2 gap-1 text-[11px]"
+                            } ${
+                              hasNote
+                                ? "bg-[#d97706] text-white shadow-sm"
+                                : "bg-surface/85 text-ink backdrop-blur-sm border border-divider/60 shadow-xs"
+                            }`}
+                          >
+                            <NotesIcon className="w-3.5 h-3.5 shrink-0" />
+                            {!isCompact && <span>Nota</span>}
+                          </button>
+
+                          <span
+                            aria-hidden="true"
+                            className={`absolute bottom-1.5 left-1.5 z-10 pointer-events-none inline-flex items-center justify-center gap-1 bg-black/65 text-white backdrop-blur-sm text-[11px] font-bold rounded-lg shadow-xs ${
+                              isCompact ? "p-1" : "px-2 py-0.5"
+                            }`}
+                          >
+                            <InfoIcon className="w-3.5 h-3.5 shrink-0" />
+                            {!isCompact && <span>Info</span>}
+                          </span>
+                        </div>
+
+                        <div
+                          className={`flex-1 flex flex-col ${
+                            isCompact ? "p-2 gap-1.5" : "p-2.5 gap-2"
+                          }`}
+                        >
+                          <p
+                            className={`font-bold text-ink leading-tight line-clamp-2 ${
+                              isCompact ? "text-xs" : "text-[13px]"
+                            }`}
+                          >
+                            {item.product.name}
+                          </p>
+
+                          <div className="mt-auto space-y-1.5">
+                            <p
+                              className={`font-black text-ink tabular-nums truncate ${
+                                isCompact ? "text-xs" : "text-sm"
+                              }`}
+                            >
+                              {formatMoney(item.price)}
+                            </p>
+
+                            {inCart ? (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="flex items-center justify-between bg-surface-subtle rounded-[9px] p-0.5"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setQty(item.id, inCart.quantity - 1);
+                                  }}
+                                  aria-label="Restar unidad"
+                                  className={`${
+                                    isCompact ? "h-7 w-7 rounded-[7px]" : "h-8 w-8 rounded-[8px]"
+                                  } bg-surface flex items-center justify-center text-ink active:scale-95`}
+                                >
+                                  <MinusIcon className="w-3.5 h-3.5" />
+                                </button>
+                                <span
+                                  className={`text-center font-extrabold text-ink tabular-nums ${
+                                    isCompact ? "text-xs" : "text-sm"
+                                  }`}
+                                >
+                                  {inCart.quantity}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setQty(item.id, inCart.quantity + 1);
+                                  }}
+                                  aria-label="Sumar unidad"
+                                  className={`${
+                                    isCompact ? "h-7 w-7 rounded-[7px]" : "h-8 w-8 rounded-[8px]"
+                                  } m-brand-gradient flex items-center justify-center active:scale-95`}
+                                >
+                                  <AddIcon className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  addItem(item, 1, "");
+                                }}
+                                aria-label={`Agregar ${item.product.name}`}
+                                className={`w-full ${
+                                  isCompact
+                                    ? "h-7 rounded-[7px] text-[11px] gap-0.5"
+                                    : "h-8 rounded-[9px] text-xs gap-1"
+                                } m-brand-gradient font-extrabold inline-flex items-center justify-center active:scale-95 transition-transform duration-150 shadow-xs`}
+                              >
+                                <AddIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span>Agregar</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1704,17 +1951,29 @@ export default function NewOrderPage({
       {noteOpenId !== null && (() => {
         const isOrderNote = noteOpenId === "order";
         const targetItem = isOrderNote ? null : findInCart(noteOpenId);
+        const targetMenuItem =
+          targetItem?.menuItem ??
+          (typeof noteOpenId === "number"
+            ? (menu?.menuItems.find((m) => m.id === noteOpenId) ?? null)
+            : null);
         const title = isOrderNote
           ? "Nota general de la orden"
-          : targetItem?.menuItem.product.name || "Nota del producto";
+          : targetMenuItem?.product.name || "Nota del producto";
         const placeholder = isOrderNote
           ? "Ej: enviar todo junto, pagar en sitio, alergias..."
           : "Ej: sin cebolla, término medio, salsa aparte...";
         const hasSaved = isOrderNote ? Boolean(notes.trim()) : Boolean(targetItem?.notes.trim());
         const saveNote = () => {
           const clean = noteDraft.trim();
-          if (isOrderNote) setNotes(clean);
-          else if (typeof noteOpenId === "number") setItemNotes(noteOpenId, clean);
+          if (isOrderNote) {
+            setNotes(clean);
+          } else if (typeof noteOpenId === "number") {
+            if (targetItem) {
+              setItemNotes(noteOpenId, clean);
+            } else if (clean && targetMenuItem) {
+              addItem(targetMenuItem, 1, clean);
+            }
+          }
           setNoteOpenId(null);
         };
         const clearNote = () => {
@@ -1959,6 +2218,7 @@ export default function NewOrderPage({
           onSelectTable={(t) => {
             const shouldSubmit = tableConflict.retrySubmit;
             setSelectedTable(t.id);
+            setTableHint(null);
             setTableConflict(null);
             setError("");
             if (shouldSubmit) {

@@ -19,6 +19,8 @@ import {
   Hash,
   Home,
   Info,
+  LayoutGrid,
+  LayoutList,
   Link2,
   Lock,
   LogIn,
@@ -90,6 +92,12 @@ export function HomeIcon({ strokeWidth = 2, ...props }: LucideProps) {
 }
 export function InfoIcon({ strokeWidth = 2, ...props }: LucideProps) {
   return <Info strokeWidth={strokeWidth} {...props} />;
+}
+export function ViewListIcon({ strokeWidth = 2, ...props }: LucideProps) {
+  return <LayoutList strokeWidth={strokeWidth} {...props} />;
+}
+export function ViewGridIcon({ strokeWidth = 2, ...props }: LucideProps) {
+  return <LayoutGrid strokeWidth={strokeWidth} {...props} />;
 }
 export function LinkIcon({ strokeWidth = 2, ...props }: LucideProps) {
   return <Link2 strokeWidth={strokeWidth} {...props} />;

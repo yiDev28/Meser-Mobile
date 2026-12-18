@@ -1,10 +1,12 @@
-import type { CartItem, MenuDTO, MenuItemDTO } from "./types";
+import type { CartItem, MenuDTO, MenuItemDTO, TableDTO } from "./types";
 
 export const ORDER_QR_MAX_BYTES = 4096;
 export const ORDER_QR_MAX_ITEMS = 50;
 export const ORDER_QR_MAX_QTY = 99;
 export const ORDER_QR_MAX_ITEM_NOTE = 50;
 export const ORDER_QR_MAX_ORDER_NOTE = 80;
+export const ORDER_QR_MAX_TABLE_HINT = 20;
+export const ORDER_QR_MAX_CUSTOMER_NAME = 60;
 
 const SENT_QR_REFS_STORAGE_KEY = "meser_sent_qr_refs_v1";
 const SENT_QR_REFS_TTL_MS = 6 * 60 * 60 * 1000; // 6 horas
@@ -18,6 +20,9 @@ export interface CustomerOrderQrPayload {
   r: string;
   i: Array<[number, number] | [number, number, string]>;
   n?: string;
+  ot?: "ONSITE" | "CARRY";
+  tb?: string;
+  cn?: string;
 }
 
 export type ParseCustomerOrderQrResult =
@@ -35,6 +40,14 @@ export interface SentQrRefEntry {
   at: number;
 }
 
+export type DecodeCustomerOrderQrRawResult =
+  | { ok: true; text: string; envelopeHash: string | null }
+  | { ok: false; error: string };
+
+const ORDER_QR_PREFIX = "M1.";
+const ORDER_QR_HASH_RE = /^[0-9a-f]{8}$/i;
+const ORDER_QR_B64_RE = /^[A-Za-z0-9_-]{8,}$/;
+
 /**
  * Hash determinista FNV-1a 32-bit en 8 caracteres hexadecimales.
  * Idéntico bit por bit a `computeBusinessHash` en `meser-api`.
@@ -47,6 +60,94 @@ export function computeBusinessHash(clientId: string): string {
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function xorWithKey(bytes: Uint8Array, seed: string): Uint8Array {
+  const cleanSeed = seed.trim().toLowerCase();
+  let state = 0x811c9dc5;
+  for (let i = 0; i < cleanSeed.length; i += 1) {
+    state ^= cleanSeed.charCodeAt(i);
+    state = Math.imul(state, 0x01000193);
+  }
+  const out = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i += 1) {
+    state = Math.imul(state ^ (i + 1), 0x01000193) >>> 0;
+    const keyByte = ((state >>> 24) ^ (state >>> 16) ^ (state >>> 8) ^ state) & 0xff;
+    out[i] = bytes[i] ^ keyByte;
+  }
+  return out;
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(encoded: string): Uint8Array | null {
+  if (!ORDER_QR_B64_RE.test(encoded)) return null;
+  const mod = encoded.length % 4;
+  if (mod === 1) return null;
+  const padded =
+    encoded.replace(/-/g, "+").replace(/_/g, "/") + (mod === 0 ? "" : "=".repeat(4 - mod));
+  try {
+    const binary = atob(padded);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      out[i] = binary.charCodeAt(i);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Codifica un payload de pedido en el formato opaco `M1.<hash>.<base64url>`
+ * (idéntico bit por bit a `meser-web`).
+ */
+export function encodeCustomerOrderQr(payload: CustomerOrderQrPayload): string {
+  const hash = payload.c.trim().toLowerCase();
+  const normalizedPayload: CustomerOrderQrPayload = { ...payload, c: hash };
+  const utf8 = new TextEncoder().encode(JSON.stringify(normalizedPayload));
+  const masked = xorWithKey(utf8, hash);
+  return `${ORDER_QR_PREFIX}${hash}.${toBase64Url(masked)}`;
+}
+
+/**
+ * Decodifica el sobre `M1.<hash>.<base64url>` a texto JSON UTF-8,
+ * o devuelve el texto plano sin alterar para retrocompatibilidad con QRs previos.
+ */
+export function decodeCustomerOrderQrRaw(raw: string): DecodeCustomerOrderQrRawResult {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith(ORDER_QR_PREFIX)) {
+    return { ok: true, text: trimmed, envelopeHash: null };
+  }
+
+  const parts = trimmed.split(".");
+  if (parts.length !== 3 || parts[0] !== "M1") {
+    return { ok: false, error: "El código QR no es válido." };
+  }
+
+  const [, hash, b64] = parts;
+  if (!ORDER_QR_HASH_RE.test(hash) || !ORDER_QR_B64_RE.test(b64)) {
+    return { ok: false, error: "El código QR no es válido." };
+  }
+
+  const maskedBytes = fromBase64Url(b64);
+  if (!maskedBytes) {
+    return { ok: false, error: "El código QR no es válido." };
+  }
+
+  try {
+    const plainBytes = xorWithKey(maskedBytes, hash);
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(plainBytes);
+    return { ok: true, text, envelopeHash: hash.toLowerCase() };
+  } catch {
+    return { ok: false, error: "El código QR no es válido." };
+  }
 }
 
 function sanitizeNote(raw: string, maxLen: number): string {
@@ -83,25 +184,49 @@ export function parseCustomerOrderQr(
     return { ok: false, error: "El código QR excede el tamaño permitido." };
   }
 
+  const decoded = decodeCustomerOrderQrRaw(trimmed);
+  if (!decoded.ok) {
+    return decoded;
+  }
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(trimmed);
+    parsed = JSON.parse(decoded.text);
   } catch {
-    return { ok: false, error: "Este código QR no corresponde a un pedido de Meser." };
+    return {
+      ok: false,
+      error: decoded.envelopeHash
+        ? "El código QR no es válido."
+        : "Este código QR no corresponde a un pedido de Meser.",
+    };
   }
 
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return { ok: false, error: "Este código QR no corresponde a un pedido de Meser." };
+    return {
+      ok: false,
+      error: decoded.envelopeHash
+        ? "El código QR no es válido."
+        : "Este código QR no corresponde a un pedido de Meser.",
+    };
   }
 
   const obj = parsed as Record<string, unknown>;
 
   if (obj.t !== "mo" || obj.v !== 1) {
-    return { ok: false, error: "Este código QR no corresponde a un pedido de Meser." };
+    return {
+      ok: false,
+      error: decoded.envelopeHash
+        ? "El código QR no es válido."
+        : "Este código QR no corresponde a un pedido de Meser.",
+    };
   }
 
-  if (typeof obj.c !== "string" || !/^[0-9a-f]{8}$/i.test(obj.c)) {
+  if (typeof obj.c !== "string" || !ORDER_QR_HASH_RE.test(obj.c)) {
     return { ok: false, error: "El código QR del pedido es inválido." };
+  }
+
+  if (decoded.envelopeHash && obj.c.toLowerCase() !== decoded.envelopeHash) {
+    return { ok: false, error: "El código QR no es válido." };
   }
 
   if (typeof obj.m !== "number" || !Number.isSafeInteger(obj.m) || obj.m <= 0) {
@@ -160,6 +285,36 @@ export function parseCustomerOrderQr(
     if (sanitized) cleanOrderNote = sanitized;
   }
 
+  let orderType: "ONSITE" | "CARRY" = "ONSITE";
+  if (obj.ot !== undefined) {
+    if (obj.ot !== "ONSITE" && obj.ot !== "CARRY") {
+      return { ok: false, error: "Tipo de pedido inválido en el código QR del pedido." };
+    }
+    orderType = obj.ot;
+  }
+
+  let cleanTable: string | undefined;
+  if (obj.tb !== undefined) {
+    if (typeof obj.tb !== "string") {
+      return { ok: false, error: "Mesa sugerida inválida en el código QR del pedido." };
+    }
+    if (orderType === "ONSITE") {
+      const sanitized = sanitizeNote(obj.tb, ORDER_QR_MAX_TABLE_HINT);
+      if (sanitized) cleanTable = sanitized;
+    }
+  }
+
+  let cleanCustomerName: string | undefined;
+  if (obj.cn !== undefined) {
+    if (typeof obj.cn !== "string") {
+      return { ok: false, error: "Nombre de cliente inválido en el código QR del pedido." };
+    }
+    if (orderType === "CARRY") {
+      const sanitized = sanitizeNote(obj.cn, ORDER_QR_MAX_CUSTOMER_NAME);
+      if (sanitized) cleanCustomerName = sanitized;
+    }
+  }
+
   const payload: CustomerOrderQrPayload = {
     t: "mo",
     v: 1,
@@ -167,10 +322,65 @@ export function parseCustomerOrderQr(
     m: obj.m,
     r: obj.r,
     i: cleanItems,
+    ot: orderType,
     ...(cleanOrderNote ? { n: cleanOrderNote } : {}),
+    ...(cleanTable ? { tb: cleanTable } : {}),
+    ...(cleanCustomerName ? { cn: cleanCustomerName } : {}),
   };
 
   return { ok: true, payload };
+}
+
+export function stripColombianDialCode(raw: string): string {
+  if (!raw) return "";
+  let cleaned = raw.replace(/[\s\-()]+/g, "");
+  if (cleaned.startsWith("+57")) {
+    cleaned = cleaned.slice(3);
+  } else if (cleaned.startsWith("0057")) {
+    cleaned = cleaned.slice(4);
+  }
+  let digits = cleaned.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("573")) {
+    digits = digits.slice(2);
+  }
+  return digits;
+}
+
+function normalizeTableLabel(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function stripTablePrefix(normalized: string): string {
+  return normalized.replace(/^(?:mesa\s+|#\s*)+/, "").trim();
+}
+
+export function findMatchingFreeTable(
+  suggestedTable: string | null | undefined,
+  tables: TableDTO[]
+): TableDTO | null {
+  if (!suggestedTable) return null;
+  const target = normalizeTableLabel(suggestedTable);
+  if (!target) return null;
+
+  const freeTables = tables.filter((t) => t.statusTab === "FREE");
+  if (freeTables.length === 0) return null;
+
+  const exactMatches = freeTables.filter((t) => normalizeTableLabel(t.name) === target);
+  if (exactMatches.length === 1) return exactMatches[0];
+  if (exactMatches.length > 1) return null;
+
+  const strippedTarget = stripTablePrefix(target);
+  if (!strippedTarget) return null;
+
+  const prefixMatches = freeTables.filter(
+    (t) => stripTablePrefix(normalizeTableLabel(t.name)) === strippedTarget
+  );
+  return prefixMatches.length === 1 ? prefixMatches[0] : null;
 }
 
 export function combineNotes(existing: string, incoming: string): string {

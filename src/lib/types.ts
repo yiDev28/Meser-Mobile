@@ -2,6 +2,7 @@ export interface ApiResponse<T> {
   code: number;
   msg: string;
   error?: string;
+  errorCode?: string;
   data: T | null;
 }
 
@@ -12,6 +13,7 @@ export interface ConnectionInfo {
   port: number;
   clientId: string | null;
   clientName: string | null;
+  clientLogo?: string | null;
   terminalMode?: string;
   terminalName?: string;
   duplicateBlocked?: boolean;
@@ -194,6 +196,7 @@ export interface WebOrderDraftDTO {
   customerName: string | null;
   customerPhone: string | null;
   customerAddress: string | null;
+  suggestedTable?: string | null;
   expiresAt: string;
 }
 

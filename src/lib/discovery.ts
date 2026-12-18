@@ -10,6 +10,7 @@ export interface DiscoveredServer {
   port: number;
   clientId: string;
   clientName: string;
+  clientLogo?: string | null;
 }
 
 export interface DiscoverProgress {
@@ -65,6 +66,7 @@ function isConnectionInfo(x: unknown): x is {
   hostname?: string;
   clientId?: string | null;
   clientName?: string | null;
+  clientLogo?: string | null;
   terminalMode?: string | null;
   duplicateBlocked?: boolean;
 } {
@@ -135,6 +137,7 @@ export async function discoverServer(
                   port: targetPort,
                   clientId: foundClientId,
                   clientName: body.data.clientName ?? "",
+                  clientLogo: body.data.clientLogo ?? null,
                 };
                 guard.abort();
               }
