@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import type { OrderDTO } from "../lib/types";
-import { ApiError, imageUrl } from "../lib/api";
+import { ApiError, resolveClientLogoUrl } from "../lib/api";
 import {
   getCachedOrders,
   getPendingOrders,
@@ -474,8 +474,9 @@ export default function AppShell() {
     return () => ro.disconnect();
   }, []);
 
-  const clientLogoUrl =
-    api && connection?.clientLogo ? imageUrl(api.base, connection.clientLogo) : null;
+  const clientLogoUrl = api
+    ? resolveClientLogoUrl(api.base, connection?.clientLogo, connection?.clientId)
+    : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-transparent">

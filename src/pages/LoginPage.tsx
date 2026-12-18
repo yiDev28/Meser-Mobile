@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../context/AuthContext";
 import { Button, Input, Spinner, Toast } from "../components/ui";
 import { ServerStatus, Sheet, ThemeIconButton } from "../components/kit";
-import { ApiError, imageUrl } from "../lib/api";
+import { ApiError, resolveClientLogoUrl } from "../lib/api";
 import { getLastUser, saveLastUser } from "../lib/storage";
 import { LockIcon, LoginIcon, PersonIcon } from "../components/icons";
 
@@ -17,8 +17,9 @@ export default function LoginPage() {
   const [serverState, setServerState] = useState<"online" | "offline" | "connecting">("connecting");
   const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
 
-  const clientLogoUrl =
-    api && connection?.clientLogo ? imageUrl(api.base, connection.clientLogo) : null;
+  const clientLogoUrl = api
+    ? resolveClientLogoUrl(api.base, connection?.clientLogo, connection?.clientId)
+    : null;
   const showClientLogo = Boolean(clientLogoUrl && failedLogoUrl !== clientLogoUrl);
 
   useEffect(() => {

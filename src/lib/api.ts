@@ -51,6 +51,23 @@ export function imageUrl(baseUrl: string, path: string | null | undefined): stri
   return `${baseUrl}/${path.replace(/^\//, "")}`;
 }
 
+export function resolveClientLogoUrl(
+  baseUrl: string,
+  clientLogo: string | null | undefined,
+  clientId?: string | null
+): string | null {
+  const trimmedLogo = (clientLogo ?? "").trim();
+  if (trimmedLogo && !/^[a-zA-Z]:[\\/]/.test(trimmedLogo)) {
+    const resolved = imageUrl(baseUrl, trimmedLogo);
+    if (resolved) return resolved;
+  }
+  const trimmedId = (clientId ?? "").trim();
+  if (trimmedId) {
+    return `${baseUrl}/images/client-logos/${encodeURIComponent(trimmedId)}_logo.png`;
+  }
+  return null;
+}
+
 export type NetworkFailureHandler = (failedBaseUrl: string) => Promise<string | null>;
 
 export class ApiClient {
