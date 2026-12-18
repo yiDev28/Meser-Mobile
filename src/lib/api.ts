@@ -1,3 +1,4 @@
+import { getDeviceName, getOrCreateDeviceId } from "./storage";
 import type {
   ApiResponse,
   ConnectionInfo,
@@ -18,11 +19,13 @@ export const TABLE_OCCUPIED_CODE = 409;
 export class ApiError extends Error {
   status: number;
   code: number;
-  constructor(message: string, status = 0, code = 0) {
+  errorCode?: string;
+  constructor(message: string, status = 0, code = 0, errorCode?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.errorCode = errorCode;
   }
 }
 
@@ -102,11 +105,18 @@ export class ApiClient {
     body?: unknown,
     allowRediscovery = true
   ): Promise<ApiResponse<T>> {
+    const deviceId = await getOrCreateDeviceId();
+    const deviceName = getDeviceName();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
     const attemptBaseUrl = this.baseUrl;
 
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "x-device-id": deviceId,
+      "x-device-type": "MOBILE",
+      "x-device-name": deviceName,
+    };
     if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
 
     const tryRediscoverAndRetry = async (): Promise<ApiResponse<T> | null> => {
@@ -153,11 +163,21 @@ export class ApiClient {
     }
 
     if (res.status === 401 || res.status === 403) {
-      throw new ApiError(payload.msg || payload.error || "No autorizado", res.status);
+      throw new ApiError(
+        payload.msg || payload.error || "No autorizado",
+        res.status,
+        typeof payload.code === "number" ? payload.code : 0,
+        typeof payload.errorCode === "string" ? payload.errorCode : undefined
+      );
     }
 
     if (!res.ok) {
-      throw new ApiError(payload.msg || payload.error || `Error ${res.status}`, res.status);
+      throw new ApiError(
+        payload.msg || payload.error || `Error ${res.status}`,
+        res.status,
+        typeof payload.code === "number" ? payload.code : 0,
+        typeof payload.errorCode === "string" ? payload.errorCode : undefined
+      );
     }
 
     return payload;

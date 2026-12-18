@@ -59,7 +59,18 @@ export interface HeaderInfo {
 }
 
 export default function AppShell() {
-  const { screen, navigate, session, connection, api, logout, rediscovering, rediscoverServer } = useAuth();
+  const {
+    screen,
+    navigate,
+    session,
+    connection,
+    api,
+    logout,
+    handleAuthError,
+    notify,
+    rediscovering,
+    rediscoverServer,
+  } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
 
   const [orders, setOrders] = useState<OrderDTO[]>([]);
@@ -86,6 +97,11 @@ export default function AppShell() {
   const backRef = useRef<(() => void) | null>(null);
   const timerRef = useRef<number | null>(null);
   const flushingRef = useRef(false);
+  const ordersRef = useRef<OrderDTO[]>(orders);
+
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
 
   const isOrders = screen.name === "home" || screen.name === "orders";
   const isNew = screen.name === "new-order";
@@ -118,7 +134,7 @@ export default function AppShell() {
       setLastSync(new Date());
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-        logout();
+        handleAuthError(e);
         return;
       }
       if (!cached) {
@@ -128,7 +144,7 @@ export default function AppShell() {
     } finally {
       setLoading(false);
     }
-  }, [api, logout, refreshPending]);
+  }, [api, handleAuthError, refreshPending]);
 
   const flushPending = useCallback(
     async (force = false) => {
@@ -147,7 +163,7 @@ export default function AppShell() {
             changed = true;
           } catch (e) {
             if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-              logout();
+              handleAuthError(e);
               break;
             }
             if (e instanceof ApiError && e.status === 0) {
@@ -171,7 +187,7 @@ export default function AppShell() {
         flushingRef.current = false;
       }
     },
-    [api, logout, load]
+    [api, handleAuthError, load]
   );
 
   const tick = useCallback(async () => {
@@ -320,7 +336,7 @@ export default function AppShell() {
       session.token,
       (event) => {
         if (event.status === "READY" && event.scope !== "item" && event.orderId) {
-          const ready = orders.filter((o) => o.orderStatus?.paramStatus === "READY");
+          const ready = ordersRef.current.filter((o) => o.orderStatus?.paramStatus === "READY");
           const badge = ready.some((o) => o.id === event.orderId) ? ready.length : ready.length + 1;
           void notifyOrderReady(event, badge);
         }
@@ -344,10 +360,19 @@ export default function AppShell() {
       () => {
         setOnline("offline");
         void rediscoverServer(false);
+      },
+      (rejection) => {
+        if (rejection.status === 403 && rejection.message) {
+          notify({ type: "error", message: rejection.message });
+        }
+        logout();
+      },
+      () => {
+        setOnline("online");
       }
     );
     return close;
-  }, [connection?.host, connection?.port, session?.token, load, orders, api, rediscoverServer]);
+  }, [connection?.host, connection?.port, session?.token, load, api, rediscoverServer, logout, notify]);
 
   const removePending = useCallback(
     async (localId: string) => {

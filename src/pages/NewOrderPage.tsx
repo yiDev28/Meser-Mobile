@@ -111,7 +111,7 @@ export default function NewOrderPage({
   active: boolean;
   catalogSignal?: { kind: "tables" | "full"; nonce: number } | null;
 }) {
-  const { api, connection, session, navigate, notify } = useAuth();
+  const { api, connection, session, navigate, notify, handleAuthError } = useAuth();
   const { resolvedTheme } = useTheme();
   const {
     viewLayout,
@@ -296,6 +296,10 @@ export default function NewOrderPage({
       ).catch(() => undefined);
       void saveCatalog({ menu: menuData, types: typesData, tables: tablesData }).catch(() => undefined);
     } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        handleAuthError(e);
+        return;
+      }
       setOffline(true);
       if (!cached.menu) {
         setError(
@@ -305,7 +309,7 @@ export default function NewOrderPage({
     } finally {
       setLoading(false);
     }
-  }, [api, session, applyCatalog]);
+  }, [api, session, applyCatalog, handleAuthError]);
 
   useEffect(() => {
     if (active) void loadCatalog();
@@ -706,7 +710,7 @@ export default function NewOrderPage({
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
         setCodeSheetOpen(false);
-        navigate({ name: "login" });
+        handleAuthError(e);
         return;
       }
       setCodeError(e instanceof ApiError ? e.message : "No se pudo consultar el código.");
@@ -860,7 +864,8 @@ export default function NewOrderPage({
     } catch (e) {
       submittingRef.current = false;
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-        navigate({ name: "login" });
+        setSending(false);
+        handleAuthError(e);
         return;
       }
       if (

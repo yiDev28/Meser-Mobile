@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ApiClient, buildBaseUrl } from "../lib/api";
+import { ApiClient, ApiError, buildBaseUrl } from "../lib/api";
 import { discoverServer } from "../lib/discovery";
 import {
   clearSession,
@@ -47,6 +47,7 @@ interface AuthContextValue {
   ) => Promise<SessionUser>;
   doChangePin: (newPin: string) => Promise<void>;
   logout: () => void;
+  handleAuthError: (err: unknown) => void;
   refreshSession: (session: SessionUser) => void;
   notice: AppNotice | null;
   notify: (notice: AppNotice) => void;
@@ -79,7 +80,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const notify = useCallback((next: AppNotice) => {
     setNotice(next);
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
-    noticeTimer.current = window.setTimeout(() => setNotice(null), 4000);
+    const duration = next.type === "error" ? 6500 : 4000;
+    noticeTimer.current = window.setTimeout(() => setNotice(null), duration);
   }, []);
 
   const clearNotice = useCallback(() => {
@@ -326,6 +328,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void clearSession();
   }, []);
 
+  const handleAuthError = useCallback(
+    (err: unknown) => {
+      if (err instanceof ApiError && err.status === 403 && err.message) {
+        notify({ type: "error", message: err.message });
+      }
+      logout();
+    },
+    [logout, notify]
+  );
+
   const refreshSession = useCallback((next: SessionUser) => {
     setSession(next);
   }, []);
@@ -345,6 +357,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       doLogin,
       doChangePin,
       logout,
+      handleAuthError,
       refreshSession,
       notice,
       notify,
@@ -364,6 +377,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       doLogin,
       doChangePin,
       logout,
+      handleAuthError,
       refreshSession,
       notice,
       notify,

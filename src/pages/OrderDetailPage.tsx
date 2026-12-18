@@ -23,7 +23,7 @@ export default function OrderDetailPage({
   refreshOrders: () => Promise<void>;
   refreshSignal?: { orderId: string; nonce: number } | null;
 }) {
-  const { api, navigate, notify } = useAuth();
+  const { api, navigate, notify, handleAuthError } = useAuth();
   const { resolvedTheme } = useTheme();
   const [order, setOrder] = useState<OrderDTO | null>(null);
   const [loading, setLoading] = useState(true);
@@ -41,7 +41,8 @@ export default function OrderDetailPage({
         if (!silent) setError("");
       } catch (e) {
         if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-          navigate({ name: "login" });
+          handleAuthError(e);
+          return;
         } else if (!silent) {
           setError(e instanceof ApiError ? e.message : "No se pudo cargar la orden.");
         }
@@ -49,7 +50,7 @@ export default function OrderDetailPage({
         if (!silent) setLoading(false);
       }
     },
-    [api, orderId, navigate]
+    [api, orderId, handleAuthError]
   );
 
   useEffect(() => {
@@ -93,8 +94,16 @@ export default function OrderDetailPage({
       navigate({ name: "orders" });
     } catch (e) {
       setShowConfirm(false);
-      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-        navigate({ name: "login" });
+      if (e instanceof ApiError && e.status === 401) {
+        handleAuthError(e);
+        return;
+      }
+      if (e instanceof ApiError && e.status === 403) {
+        if (!e.errorCode && /permiso/i.test(e.message)) {
+          notify({ type: "error", message: e.message });
+          return;
+        }
+        handleAuthError(e);
         return;
       }
       if (e instanceof ApiError && e.status === 0) {

@@ -7,7 +7,7 @@ import { getLastUser, saveLastUser } from "../lib/storage";
 import { LockIcon, LoginIcon, PersonIcon } from "../components/icons";
 
 export default function LoginPage() {
-  const { connection, session, api, doLogin, navigate, disconnect, ready, rediscovering } = useAuth();
+  const { connection, session, api, doLogin, navigate, disconnect, clearNotice, ready, rediscovering } = useAuth();
   const [username, setUsername] = useState("");
   const [secret, setSecret] = useState("");
   const [mode, setMode] = useState<"pin" | "password">("pin");
@@ -60,6 +60,7 @@ export default function LoginPage() {
     }
     setBusy(true);
     setError("");
+    clearNotice();
     try {
       const user = await doLogin(username.trim(), secret, mode);
       void saveLastUser(username.trim());

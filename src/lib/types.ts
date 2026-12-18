@@ -2,6 +2,7 @@ export interface ApiResponse<T> {
   code: number;
   msg: string;
   error?: string;
+  errorCode?: string;
   data: T | null;
 }
 
