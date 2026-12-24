@@ -3,6 +3,7 @@ import type {
   ApiResponse,
   ConnectionInfo,
   CreateOrderDTO,
+  CreateOrderItem,
   MenuDTO,
   OrderDTO,
   OrderTypeDTO,
@@ -235,6 +236,22 @@ export class ApiClient {
 
   getCurrentOrders(): Promise<OrderDTO[]> {
     return this.request<OrderDTO[]>("GET", "/orders/panel").then((p) => this.guard(p));
+  }
+
+  getActiveOrders(): Promise<OrderDTO[]> {
+    return this.request<OrderDTO[]>("GET", "/orders/sales").then((p) => this.guard(p));
+  }
+
+  addItemsToOrder(
+    orderId: string,
+    items: CreateOrderItem[],
+    userId: number
+  ): Promise<OrderDTO> {
+    return this.request<OrderDTO>(
+      "POST",
+      `/orders/${encodeURIComponent(orderId)}/items`,
+      { items, userId }
+    ).then((p) => this.guard(p));
   }
 
   getOrder(id: string): Promise<OrderDTO> {
