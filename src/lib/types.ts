@@ -13,6 +13,7 @@ export interface MobileBusinessCapabilities {
   barDispatchTicketEnabled: boolean;
   deliveryEnabled: boolean;
   carryEnabled: boolean;
+  defaultOrderView: "SUMMARY" | "ROUNDS";
   inventoryEnabled: boolean;
 }
 
@@ -23,14 +24,22 @@ export const DEFAULT_MOBILE_CAPABILITIES: MobileBusinessCapabilities = {
   barDispatchTicketEnabled: false,
   deliveryEnabled: true,
   carryEnabled: true,
-  inventoryEnabled: false,
+  defaultOrderView: "SUMMARY",
+  inventoryEnabled: true,
 };
 
 export function resolveMobileCapabilities(
-  source?: { capabilities?: Partial<MobileBusinessCapabilities> | null } | null
+  source?: {
+    businessType?: string;
+    capabilities?: Partial<MobileBusinessCapabilities> | null;
+  } | null
 ): MobileBusinessCapabilities {
+  const bType = String(source?.businessType ?? "").toUpperCase();
+  const fallbackView: "SUMMARY" | "ROUNDS" =
+    bType === "BAR" || bType === "GASTROBAR" ? "ROUNDS" : "SUMMARY";
   return {
     ...DEFAULT_MOBILE_CAPABILITIES,
+    defaultOrderView: fallbackView,
     ...(source?.capabilities ?? {}),
   };
 }
@@ -175,8 +184,13 @@ export interface OrderMetadataDTO {
 export interface OrderItemDTO {
   id: string;
   localId: number;
+  roundNumber?: number;
+  roundNote?: string | null;
   quantity: number;
   notes: string;
+  userId?: number;
+  addedByName?: string | null;
+  createdAt?: string;
   menuItem: MenuItemDTO;
   itemStatus: ItemStatusDTO;
 }
@@ -240,6 +254,7 @@ export interface CreateOrderDTO {
   codCity?: number;
   phone?: string;
   notes?: string;
+  roundNote?: string;
   userId: number;
   clientRef?: string;
   qrRefs?: string[];

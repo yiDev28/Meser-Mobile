@@ -245,13 +245,27 @@ export class ApiClient {
   addItemsToOrder(
     orderId: string,
     items: CreateOrderItem[],
-    userId: number
+    userId: number,
+    roundNote?: string
   ): Promise<OrderDTO> {
     return this.request<OrderDTO>(
       "POST",
       `/orders/${encodeURIComponent(orderId)}/items`,
-      { items, userId }
+      { items, userId, ...(roundNote?.trim() ? { roundNote: roundNote.trim() } : {}) }
     ).then((p) => this.guard(p));
+  }
+
+  printPreBill(orderId: string, mode: "summary" | "rounds"): Promise<null> {
+    return this.request<null>(
+      "POST",
+      `/orders/${encodeURIComponent(orderId)}/prebill`,
+      { mode }
+    ).then((p) => {
+      if (p.code !== 0) {
+        throw new ApiError(p.msg || "No se pudo imprimir la precuenta", p.code === 403 ? 403 : 400, p.code);
+      }
+      return null;
+    });
   }
 
   getOrder(id: string): Promise<OrderDTO> {
