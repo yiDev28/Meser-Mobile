@@ -1,5 +1,6 @@
 import { ApiError } from "./api";
 import { getLocalNetworkInfo } from "../plugins/networkInfo";
+import type { MobileBusinessCapabilities } from "./types";
 
 const DISCOVERY_PORT = 3457;
 const TIMEOUT_MS = 900;
@@ -11,6 +12,8 @@ export interface DiscoveredServer {
   clientId: string;
   clientName: string;
   clientLogo?: string | null;
+  businessType?: string;
+  capabilities?: Partial<MobileBusinessCapabilities>;
 }
 
 export interface DiscoverProgress {
@@ -69,6 +72,8 @@ function isConnectionInfo(x: unknown): x is {
   clientLogo?: string | null;
   terminalMode?: string | null;
   duplicateBlocked?: boolean;
+  businessType?: string;
+  capabilities?: Partial<MobileBusinessCapabilities>;
 } {
   return !!x && typeof (x as { host?: unknown }).host === "string";
 }
@@ -138,6 +143,8 @@ export async function discoverServer(
                   clientId: foundClientId,
                   clientName: body.data.clientName ?? "",
                   clientLogo: body.data.clientLogo ?? null,
+                  businessType: body.data.businessType,
+                  capabilities: body.data.capabilities,
                 };
                 guard.abort();
               }

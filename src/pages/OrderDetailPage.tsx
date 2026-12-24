@@ -1,12 +1,32 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-import type { OrderDTO } from "../lib/types";
+import {
+  resolveMobileCapabilities,
+  type MenuItemDTO,
+  type OrderDTO,
+} from "../lib/types";
 import { ApiError } from "../lib/api";
+import { getCachedCatalog } from "../lib/cache";
 import { imageCandidates } from "../lib/images";
-import { Button, ProductThumb, Spinner, formatMoney, formatTime, orderTypeColor } from "../components/ui";
+import {
+  Button,
+  Input,
+  ProductThumb,
+  Spinner,
+  formatMoney,
+  formatTime,
+  orderTypeColor,
+} from "../components/ui";
 import { Sheet, StatusChip } from "../components/kit";
-import { CheckCircleIcon, NotesIcon, OrderTypeIcon } from "../components/icons";
+import {
+  AddIcon,
+  CheckCircleIcon,
+  MinusIcon,
+  NotesIcon,
+  OrderTypeIcon,
+  SearchIcon,
+} from "../components/icons";
 
 export default function OrderDetailPage({
   orderId,
@@ -23,7 +43,8 @@ export default function OrderDetailPage({
   refreshOrders: () => Promise<void>;
   refreshSignal?: { orderId: string; nonce: number } | null;
 }) {
-  const { api, navigate, notify, handleAuthError } = useAuth();
+  const { api, connection, session, navigate, notify, handleAuthError } = useAuth();
+  const capabilities = resolveMobileCapabilities(connection);
   const { resolvedTheme } = useTheme();
   const [order, setOrder] = useState<OrderDTO | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,6 +52,88 @@ export default function OrderDetailPage({
   const [showConfirm, setShowConfirm] = useState(false);
   const [advancing, setAdvancing] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [menuItems, setMenuItems] = useState<MenuItemDTO[]>([]);
+  const [addSearch, setAddSearch] = useState("");
+  const [addCart, setAddCart] = useState<Map<number, number>>(new Map());
+  const [addingItems, setAddingItems] = useState(false);
+
+  const openAddItemsSheet = useCallback(async () => {
+    setAddSearch("");
+    setAddCart(new Map());
+    setAddSheetOpen(true);
+    try {
+      const cached = await getCachedCatalog();
+      if (cached.menu?.menuItems?.length) {
+        setMenuItems(cached.menu.menuItems);
+      }
+      if (api) {
+        const fresh = await api.getMenu();
+        setMenuItems(fresh.menuItems ?? []);
+      }
+    } catch {
+      // Usar caché local si no hay red
+    }
+  }, [api]);
+
+  const filteredAddItems = useMemo(() => {
+    const q = addSearch.trim().toLowerCase();
+    if (!q) return menuItems;
+    return menuItems.filter((mi) =>
+      (mi.product?.name ?? "").toLowerCase().includes(q)
+    );
+  }, [menuItems, addSearch]);
+
+  const totalAddCount = useMemo(() => {
+    let sum = 0;
+    addCart.forEach((qty) => {
+      sum += qty;
+    });
+    return sum;
+  }, [addCart]);
+
+  const updateAddQty = (menuItemId: number, delta: number) => {
+    setAddCart((prev) => {
+      const next = new Map(prev);
+      const current = next.get(menuItemId) ?? 0;
+      const updated = current + delta;
+      if (updated <= 0) next.delete(menuItemId);
+      else next.set(menuItemId, updated);
+      return next;
+    });
+  };
+
+  const handleSubmitAddItems = async () => {
+    if (!api || !session || addingItems || totalAddCount === 0) return;
+    setAddingItems(true);
+    try {
+      const items = Array.from(addCart.entries()).map(([menuItemId, quantity]) => ({
+        menuItemId,
+        quantity,
+      }));
+      const updated = await api.addItemsToOrder(orderId, items, session.userId);
+      setOrder(updated);
+      setAddSheetOpen(false);
+      await refreshOrders();
+      notify({
+        type: "success",
+        message: capabilities.kitchenKdsEnabled
+          ? "Productos agregados a la orden"
+          : "Ronda agregada a la cuenta",
+      });
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        handleAuthError(e);
+        return;
+      }
+      notify({
+        type: "error",
+        message: e instanceof ApiError ? e.message : "No se pudieron agregar productos.",
+      });
+    } finally {
+      setAddingItems(false);
+    }
+  };
 
   const loadOrder = useCallback(
     async (silent = false) => {
@@ -272,7 +375,25 @@ export default function OrderDetailPage({
           </div>
         </div>
 
-        {order.orderStatus?.paramStatus === "READY" && (
+        {order.orderStatus?.paramStatus !== "INVOICED" &&
+          order.orderStatus?.paramStatus !== "CANCELED" && (
+            <div className="m-card p-4">
+              <Button
+                full
+                size="lg"
+                variant="primary"
+                onClick={() => void openAddItemsSheet()}
+              >
+                <AddIcon className="w-5 h-5" />
+                {capabilities.kitchenKdsEnabled
+                  ? "Agregar productos"
+                  : "Agregar ronda / productos"}
+              </Button>
+            </div>
+          )}
+
+        {capabilities.kitchenKdsEnabled &&
+          order.orderStatus?.paramStatus === "READY" && (
           <div className="m-card p-4">
             <p className="font-extrabold text-ink">Orden lista para entregar</p>
             <p className="text-xs text-ink-secondary mt-0.5 mb-3.5">
@@ -302,6 +423,97 @@ export default function OrderDetailPage({
           </div>
         )}
       </main>
+
+      {addSheetOpen && (
+        <Sheet open keyboardAware onClose={() => setAddSheetOpen(false)}>
+          <div className="space-y-3">
+            <p className="text-lg font-extrabold text-ink">
+              {capabilities.kitchenKdsEnabled
+                ? "Agregar productos"
+                : "Agregar ronda"}
+            </p>
+            <div className="relative">
+              <SearchIcon className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                value={addSearch}
+                onChange={(e) => setAddSearch(e.target.value)}
+                placeholder="Buscar producto..."
+                className="pl-9"
+              />
+            </div>
+            <div className="max-h-72 overflow-y-auto divide-y divide-divider -mx-1 px-1">
+              {filteredAddItems.length === 0 ? (
+                <p className="text-xs text-ink-muted py-8 text-center">
+                  No se encontraron productos.
+                </p>
+              ) : (
+                filteredAddItems.map((mi) => {
+                  const qty = addCart.get(mi.id) ?? 0;
+                  return (
+                    <div
+                      key={mi.id}
+                      className="py-2.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-ink leading-snug">
+                          {mi.product?.name}
+                        </p>
+                        <p className="text-xs text-ink-muted tabular-nums">
+                          {formatMoney(mi.price)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {qty > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => updateAddQty(mi.id, -1)}
+                              className="w-8 h-8 rounded-[8px] bg-surface-subtle text-ink flex items-center justify-center"
+                            >
+                              <MinusIcon className="w-4 h-4" />
+                            </button>
+                            <span className="w-6 text-center text-sm font-black tabular-nums text-ink">
+                              {qty}
+                            </span>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => updateAddQty(mi.id, 1)}
+                          className="w-8 h-8 rounded-[8px] m-brand-gradient text-white flex items-center justify-center"
+                        >
+                          <AddIcon className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <div className="flex gap-2.5 pt-2">
+              <Button
+                full
+                variant="secondary"
+                onClick={() => setAddSheetOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                full
+                variant="primary"
+                disabled={addingItems || totalAddCount === 0}
+                onClick={() => void handleSubmitAddItems()}
+              >
+                {addingItems ? (
+                  <Spinner onDark />
+                ) : (
+                  `Agregar (${totalAddCount})`
+                )}
+              </Button>
+            </div>
+          </div>
+        </Sheet>
+      )}
 
       {showConfirm && (
         <Sheet open onClose={() => setShowConfirm(false)}>

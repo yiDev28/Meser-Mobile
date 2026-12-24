@@ -6,6 +6,35 @@ export interface ApiResponse<T> {
   data: T | null;
 }
 
+export interface MobileBusinessCapabilities {
+  kitchenKdsEnabled: boolean;
+  tablesEnabled: boolean;
+  quickSaleEnabled: boolean;
+  barDispatchTicketEnabled: boolean;
+  deliveryEnabled: boolean;
+  carryEnabled: boolean;
+  inventoryEnabled: boolean;
+}
+
+export const DEFAULT_MOBILE_CAPABILITIES: MobileBusinessCapabilities = {
+  kitchenKdsEnabled: true,
+  tablesEnabled: true,
+  quickSaleEnabled: false,
+  barDispatchTicketEnabled: false,
+  deliveryEnabled: true,
+  carryEnabled: true,
+  inventoryEnabled: false,
+};
+
+export function resolveMobileCapabilities(
+  source?: { capabilities?: Partial<MobileBusinessCapabilities> | null } | null
+): MobileBusinessCapabilities {
+  return {
+    ...DEFAULT_MOBILE_CAPABILITIES,
+    ...(source?.capabilities ?? {}),
+  };
+}
+
 export interface ConnectionInfo {
   version: number;
   host: string;
@@ -17,6 +46,8 @@ export interface ConnectionInfo {
   terminalMode?: string;
   terminalName?: string;
   duplicateBlocked?: boolean;
+  businessType?: string;
+  capabilities?: Partial<MobileBusinessCapabilities>;
   qr: string;
 }
 

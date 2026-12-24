@@ -39,7 +39,7 @@ import type {
   ProductCategoryDTO,
   TableDTO,
 } from "../lib/types";
-import { ORDER_CONST } from "../lib/types";
+import { ORDER_CONST, resolveMobileCapabilities } from "../lib/types";
 import {
   Button,
   Chip,
@@ -112,6 +112,7 @@ export default function NewOrderPage({
   catalogSignal?: { kind: "tables" | "full"; nonce: number } | null;
 }) {
   const { api, connection, session, navigate, notify, handleAuthError } = useAuth();
+  const capabilities = useMemo(() => resolveMobileCapabilities(connection), [connection]);
   const { resolvedTheme } = useTheme();
   const {
     viewLayout,
@@ -250,7 +251,20 @@ export default function NewOrderPage({
   const applyCatalog = useCallback(
     (menuData: MenuDTO, types: OrderTypeDTO[], tables: TableDTO[], cats?: ProductCategoryDTO[]) => {
       setMenu(menuData);
-      if (types.length) setTypes(types);
+      if (types.length) {
+        const filteredTypes = types.filter((t) => {
+          if (t.paramType === ORDER_CONST.DELIVERY) return capabilities.deliveryEnabled;
+          if (t.paramType === ORDER_CONST.CARRY) return capabilities.carryEnabled;
+          if (t.paramType === ORDER_CONST.ONSITE) return capabilities.tablesEnabled;
+          return true;
+        });
+        const nextTypes = filteredTypes.length > 0 ? filteredTypes : types;
+        setTypes(nextTypes);
+        if (nextTypes.length === 1) {
+          setChangedType((prev) => prev ?? nextTypes[0]);
+          setStep((prev) => (prev === 0 ? 1 : prev));
+        }
+      }
       if (tables.length) setTables(tables);
       const derived = menuData.menuItems
         .map((i) => i.product.productCategory)
@@ -262,7 +276,7 @@ export default function NewOrderPage({
       setActiveCategory((prev) => prev ?? list[0]?.id ?? null);
       applyPopular(menuData.menuItems);
     },
-    [applyPopular]
+    [applyPopular, capabilities]
   );
 
   const loadCatalog = useCallback(async () => {
@@ -1177,7 +1191,9 @@ export default function NewOrderPage({
                         Escanear pedido QR
                       </p>
                       <p className="text-[11px] text-ink-secondary mt-0.5 leading-snug">
-                        Carta virtual del comensal
+                        {capabilities.kitchenKdsEnabled
+                          ? "Carta virtual del comensal"
+                          : "Carta virtual del cliente"}
                       </p>
                     </div>
                   </div>
@@ -1845,7 +1861,11 @@ export default function NewOrderPage({
             <section className="animate-fade space-y-4 px-4 pt-3 pb-20">
               <div className="min-h-[55vh] flex flex-col items-center justify-center text-center">
                 <div className="m-card p-6 w-full max-w-sm space-y-3">
-                  <h2 className="text-xl font-black text-ink">¿Enviar comanda a cocina?</h2>
+                  <h2 className="text-xl font-black text-ink">
+                    {capabilities.kitchenKdsEnabled
+                      ? "¿Enviar comanda a cocina?"
+                      : "¿Confirmar pedido?"}
+                  </h2>
                   <p className="text-sm text-ink-secondary tabular-nums">
                     {cart.reduce((s, it) => s + it.quantity, 0)} producto(s) ·{" "}
                     <span className="font-extrabold text-ink">{formatMoney(cartTotal)}</span>
@@ -1863,7 +1883,9 @@ export default function NewOrderPage({
                     ) : (
                       <>
                         <SendIcon className="w-5 h-5" />
-                        Sí, enviar comanda
+                        {capabilities.kitchenKdsEnabled
+                          ? "Sí, enviar comanda"
+                          : "Sí, confirmar pedido"}
                       </>
                     )}
                   </Button>
@@ -1988,7 +2010,11 @@ export default function NewOrderPage({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                    {isOrderNote ? "Nota de la orden" : "Nota para cocina"}
+                    {isOrderNote
+                      ? "Nota de la orden"
+                      : capabilities.kitchenKdsEnabled
+                        ? "Nota para cocina"
+                        : "Nota del producto"}
                   </p>
                   <p className="text-lg font-extrabold text-ink leading-snug mt-0.5">{title}</p>
                 </div>

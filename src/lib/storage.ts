@@ -1,5 +1,9 @@
 import { Preferences } from "@capacitor/preferences";
-import type { ConnectionInfo, SessionUser } from "./types";
+import type {
+  ConnectionInfo,
+  MobileBusinessCapabilities,
+  SessionUser,
+} from "./types";
 
 const KEY_CONNECTION = "meser.connection";
 const KEY_SESSION = "meser.session";
@@ -75,6 +79,8 @@ export interface StoredConnection {
   clientId: string;
   clientName: string;
   clientLogo?: string | null;
+  businessType?: string;
+  capabilities?: Partial<MobileBusinessCapabilities>;
 }
 
 export async function getConnection(): Promise<StoredConnection | null> {
@@ -98,6 +104,8 @@ export async function saveConnectionFromInfo(info: ConnectionInfo): Promise<void
     clientId: info.clientId ?? "",
     clientName: info.clientName ?? "",
     clientLogo: info.clientLogo ?? null,
+    businessType: info.businessType,
+    capabilities: info.capabilities,
   });
 }
 

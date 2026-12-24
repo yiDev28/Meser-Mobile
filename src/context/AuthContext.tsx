@@ -122,6 +122,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             clientId: found.clientId || current.clientId,
             clientName: found.clientName || current.clientName,
             clientLogo: found.clientLogo ?? current.clientLogo ?? null,
+            businessType: found.businessType ?? current.businessType,
+            capabilities: found.capabilities ?? current.capabilities,
           };
 
           const hostChanged = updated.host !== current.host || updated.port !== current.port;
@@ -216,16 +218,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const nextName = info.clientName ?? current.clientName;
         const nextLogo = info.clientLogo !== undefined ? info.clientLogo : (current.clientLogo ?? null);
         const nextClientId = info.clientId || current.clientId;
+        const nextBusinessType = info.businessType ?? current.businessType;
+        const nextCaps = info.capabilities ?? current.capabilities;
+        const capsChanged =
+          JSON.stringify(nextCaps ?? null) !== JSON.stringify(current.capabilities ?? null);
         if (
           nextName !== current.clientName ||
           (nextLogo ?? null) !== (current.clientLogo ?? null) ||
-          nextClientId !== current.clientId
+          nextClientId !== current.clientId ||
+          nextBusinessType !== current.businessType ||
+          capsChanged
         ) {
           const updated: StoredConnection = {
             ...current,
             clientId: nextClientId,
             clientName: nextName,
             clientLogo: nextLogo,
+            businessType: nextBusinessType,
+            capabilities: nextCaps,
           };
           connectionRef.current = updated;
           void saveConnection(updated);

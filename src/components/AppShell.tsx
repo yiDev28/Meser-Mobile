@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-import type { OrderDTO } from "../lib/types";
+import { resolveMobileCapabilities, type OrderDTO } from "../lib/types";
 import { ApiError, resolveClientLogoUrl } from "../lib/api";
 import {
   getCachedOrders,
@@ -126,7 +126,10 @@ export default function AppShell() {
 
     // 2) Refrescar desde el servidor en segundo plano
     try {
-      const data = await api.getCurrentOrders();
+      const caps = resolveMobileCapabilities(connection);
+      const data = caps.kitchenKdsEnabled
+        ? await api.getCurrentOrders()
+        : await api.getActiveOrders();
       setOrders(data);
       void saveOrders(data);
       setError("");
@@ -144,7 +147,7 @@ export default function AppShell() {
     } finally {
       setLoading(false);
     }
-  }, [api, handleAuthError, refreshPending]);
+  }, [api, connection, handleAuthError, refreshPending]);
 
   const flushPending = useCallback(
     async (force = false) => {
@@ -335,7 +338,12 @@ export default function AppShell() {
       connection.port,
       session.token,
       (event) => {
-        if (event.status === "READY" && event.scope !== "item" && event.orderId) {
+        if (
+          resolveMobileCapabilities(connection).kitchenKdsEnabled &&
+          event.status === "READY" &&
+          event.scope !== "item" &&
+          event.orderId
+        ) {
           const ready = ordersRef.current.filter((o) => o.orderStatus?.paramStatus === "READY");
           const badge = ready.some((o) => o.id === event.orderId) ? ready.length : ready.length + 1;
           void notifyOrderReady(event, badge);
