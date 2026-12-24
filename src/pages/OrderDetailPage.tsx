@@ -22,10 +22,15 @@ import { Sheet, StatusChip } from "../components/kit";
 import {
   AddIcon,
   CheckCircleIcon,
+  ClockIcon,
   MinusIcon,
   NotesIcon,
   OrderTypeIcon,
+  PersonIcon,
+  ReceiptIcon,
+  RefreshIcon,
   SearchIcon,
+  ViewListIcon,
 } from "../components/icons";
 
 export default function OrderDetailPage({
@@ -55,11 +60,20 @@ export default function OrderDetailPage({
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [menuItems, setMenuItems] = useState<MenuItemDTO[]>([]);
   const [addSearch, setAddSearch] = useState("");
+  const [addRoundNote, setAddRoundNote] = useState("");
   const [addCart, setAddCart] = useState<Map<number, number>>(new Map());
   const [addingItems, setAddingItems] = useState(false);
+  const [viewMode, setViewMode] = useState<"rounds" | "summary">(() =>
+    capabilities.defaultOrderView === "ROUNDS" ? "rounds" : "summary"
+  );
+  const [repeatSheetOpen, setRepeatSheetOpen] = useState(false);
+  const [repeatNote, setRepeatNote] = useState("");
+  const [preBillSheetOpen, setPreBillSheetOpen] = useState(false);
+  const [printingPreBill, setPrintingPreBill] = useState(false);
 
   const openAddItemsSheet = useCallback(async () => {
     setAddSearch("");
+    setAddRoundNote("");
     setAddCart(new Map());
     setAddSheetOpen(true);
     try {
@@ -111,15 +125,19 @@ export default function OrderDetailPage({
         menuItemId,
         quantity,
       }));
-      const updated = await api.addItemsToOrder(orderId, items, session.userId);
+      const updated = await api.addItemsToOrder(
+        orderId,
+        items,
+        session.userId,
+        addRoundNote.trim() || undefined
+      );
       setOrder(updated);
       setAddSheetOpen(false);
+      setAddRoundNote("");
       await refreshOrders();
       notify({
         type: "success",
-        message: capabilities.kitchenKdsEnabled
-          ? "Productos agregados a la orden"
-          : "Ronda agregada a la cuenta",
+        message: "Ronda agregada a la cuenta",
       });
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
@@ -134,6 +152,165 @@ export default function OrderDetailPage({
       setAddingItems(false);
     }
   };
+
+  const handleRepeatLastRound = async () => {
+    if (!api || !session || addingItems || lastActiveRoundItems.length === 0) return;
+    setAddingItems(true);
+    try {
+      const items = lastActiveRoundItems.map((it) => ({
+        menuItemId: it.menuItemId,
+        quantity: it.quantity,
+        notes: it.notes,
+      }));
+      const updated = await api.addItemsToOrder(
+        orderId,
+        items,
+        session.userId,
+        repeatNote.trim() || undefined
+      );
+      setOrder(updated);
+      setRepeatSheetOpen(false);
+      setRepeatNote("");
+      await refreshOrders();
+      notify({ type: "success", message: "Última ronda repetida correctamente" });
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        handleAuthError(e);
+        return;
+      }
+      notify({
+        type: "error",
+        message: e instanceof ApiError ? e.message : "No se pudo repetir la ronda.",
+      });
+    } finally {
+      setAddingItems(false);
+    }
+  };
+
+  const handlePrintPreBill = async (mode: "summary" | "rounds") => {
+    if (!api || printingPreBill) return;
+    setPrintingPreBill(true);
+    try {
+      await api.printPreBill(orderId, mode);
+      setPreBillSheetOpen(false);
+      notify({
+        type: "success",
+        message:
+          mode === "rounds"
+            ? "Precuenta por rondas enviada a caja"
+            : "Precuenta enviada a caja",
+      });
+    } catch (e) {
+      setPreBillSheetOpen(false);
+      if (e instanceof ApiError && e.status === 401) {
+        handleAuthError(e);
+        return;
+      }
+      notify({
+        type: "error",
+        message: e instanceof ApiError ? e.message : "No se pudo imprimir la precuenta.",
+      });
+    } finally {
+      setPrintingPreBill(false);
+    }
+  };
+
+  const roundGroups = useMemo(() => {
+    const items = order?.items ?? [];
+    const sorted = [...items].sort((a, b) => {
+      const ra = Number(a.roundNumber ?? 1);
+      const rb = Number(b.roundNumber ?? 1);
+      if (ra !== rb) return ra - rb;
+      return Number(a.localId ?? 0) - Number(b.localId ?? 0);
+    });
+    const map = new Map<
+      number,
+      {
+        roundNumber: number;
+        roundNote: string | null;
+        createdAt: string | null;
+        addedByName: string | null;
+        items: typeof items;
+        activeSubtotal: number;
+      }
+    >();
+    for (const it of sorted) {
+      const rn = Math.max(1, Number(it.roundNumber ?? 1));
+      let group = map.get(rn);
+      if (!group) {
+        group = {
+          roundNumber: rn,
+          roundNote: it.roundNote?.trim() || null,
+          createdAt: it.createdAt ?? null,
+          addedByName: it.addedByName ?? null,
+          items: [],
+          activeSubtotal: 0,
+        };
+        map.set(rn, group);
+      } else {
+        if (!group.roundNote && it.roundNote?.trim()) group.roundNote = it.roundNote.trim();
+        if (!group.createdAt && it.createdAt) group.createdAt = it.createdAt;
+        if (!group.addedByName && it.addedByName) group.addedByName = it.addedByName;
+      }
+      group.items.push(it);
+      if (it.itemStatus?.paramStatus !== "CANCELED") {
+        group.activeSubtotal += Number(it.menuItem?.price ?? 0) * Number(it.quantity ?? 0);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.roundNumber - b.roundNumber);
+  }, [order?.items]);
+
+  const summaryItems = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; name: string; price: number; quantity: number; total: number; product: any }
+    >();
+    for (const it of order?.items ?? []) {
+      if (it.itemStatus?.paramStatus === "CANCELED") continue;
+      const pid = Number(it.menuItem?.product?.id ?? it.menuItem?.id ?? 0);
+      const price = Math.round(Number(it.menuItem?.price ?? 0) * 100) / 100;
+      const qty = Number(it.quantity ?? 0);
+      if (qty <= 0) continue;
+      const key = `${pid}:${price}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.quantity += qty;
+        existing.total = Math.round(existing.price * existing.quantity * 100) / 100;
+      } else {
+        map.set(key, {
+          key,
+          name: it.menuItem?.product?.name ?? "Producto",
+          price,
+          quantity: qty,
+          total: Math.round(price * qty * 100) / 100,
+          product: it.menuItem?.product ?? {},
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [order?.items]);
+
+  const lastActiveRoundItems = useMemo(() => {
+    for (let i = roundGroups.length - 1; i >= 0; i--) {
+      const active = roundGroups[i].items.filter(
+        (it) => it.itemStatus?.paramStatus !== "CANCELED"
+      );
+      if (active.length > 0) {
+        return active.map((it) => ({
+          menuItemId: Number(it.menuItem?.id ?? 0),
+          quantity: Number(it.quantity ?? 1),
+          name: it.menuItem?.product?.name ?? "Producto",
+          notes: it.notes?.trim() || undefined,
+        }));
+      }
+    }
+    return [];
+  }, [roundGroups]);
+
+  const nextRoundNumber =
+    roundGroups.length > 0
+      ? Math.max(...roundGroups.map((r) => r.roundNumber)) + 1
+      : 1;
 
   const loadOrder = useCallback(
     async (silent = false) => {
@@ -245,10 +422,17 @@ export default function OrderDetailPage({
   const guest = order.guestCustomer;
   const customerName = guest?.name || order.metadataOrder?.[0]?.nameCustomer;
   const itemTotal = order.items.reduce(
-    (s, it) => s + Number(it.menuItem?.price ?? 0) * Number(it.quantity ?? 0),
+    (s, it) =>
+      it.itemStatus?.paramStatus === "CANCELED"
+        ? s
+        : s + Number(it.menuItem?.price ?? 0) * Number(it.quantity ?? 0),
     0
   );
-  const totalQty = order.items.reduce((s, it) => s + Number(it.quantity ?? 0), 0);
+  const totalQty = order.items.reduce(
+    (s, it) =>
+      it.itemStatus?.paramStatus === "CANCELED" ? s : s + Number(it.quantity ?? 0),
+    0
+  );
   const typeColor = orderTypeColor(
     order.type?.paramType,
     resolvedTheme === "dark",
@@ -315,46 +499,151 @@ export default function OrderDetailPage({
         </div>
 
         <div className="m-card p-4">
-          <h2 className="font-extrabold text-ink mb-3">Productos</h2>
-          <div className="divide-y divide-divider">
-            {order.items.map((item) => (
-              <div key={item.id} className="py-3 flex items-center gap-3">
-                <ProductThumb
-                  src={imageCandidates(api?.base ?? "", item.menuItem?.product ?? {})}
-                  alt={item.menuItem?.product?.name ?? ""}
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-ink leading-snug">
-                    {item.menuItem?.product?.name}
-                  </p>
-                  <div className="flex items-center gap-2 mt-1 flex-wrap">
-                    {item.itemStatus && <StatusChip status={item.itemStatus} />}
-                    {item.menuItem?.price && (
-                      <span className="text-xs text-ink-muted tabular-nums">
-                        {formatMoney(item.menuItem.price)} c/u
-                      </span>
-                    )}
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h2 className="font-extrabold text-ink">Productos</h2>
+            <div className="inline-flex items-center p-0.5 rounded-[9px] bg-surface-subtle border border-divider">
+              <button
+                type="button"
+                onClick={() => setViewMode("rounds")}
+                className={`h-7 px-2.5 rounded-[7px] text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
+                  viewMode === "rounds" ? "m-brand-gradient text-white shadow-xs" : "text-ink-secondary"
+                }`}
+              >
+                <ClockIcon className="w-3.5 h-3.5" />
+                <span>Rondas ({roundGroups.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("summary")}
+                className={`h-7 px-2.5 rounded-[7px] text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
+                  viewMode === "summary" ? "m-brand-gradient text-white shadow-xs" : "text-ink-secondary"
+                }`}
+              >
+                <ViewListIcon className="w-3.5 h-3.5" />
+                <span>Resumen</span>
+              </button>
+            </div>
+          </div>
+
+          {viewMode === "summary" ? (
+            <div className="divide-y divide-divider">
+              {summaryItems.map((it) => (
+                <div key={it.key} className="py-3 flex items-center gap-3">
+                  <ProductThumb
+                    src={imageCandidates(api?.base ?? "", it.product)}
+                    alt={it.name}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-ink leading-snug">{it.name}</p>
+                    <p className="text-xs text-ink-muted tabular-nums">
+                      {formatMoney(it.price)} c/u
+                    </p>
                   </div>
-                  {item.notes && (
-                    <p className="text-xs text-ink-secondary mt-1.5 flex items-center gap-1">
-                      <NotesIcon className="w-3.5 h-3.5 shrink-0" />
-                      <span>{item.notes}</span>
+                  <div className="flex flex-col items-end gap-0.5 shrink-0">
+                    <span className="font-extrabold text-ink tabular-nums">
+                      {formatMoney(it.total)}
+                    </span>
+                    <span className="text-xs font-bold text-ink-muted tabular-nums">
+                      x{it.quantity}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {roundGroups.map((round) => (
+                <section
+                  key={round.roundNumber}
+                  className="rounded-[12px] border border-divider bg-surface-subtle/25 overflow-hidden"
+                >
+                  <header className="px-3 py-2 bg-surface-subtle border-b border-divider flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      <span className="px-1.5 py-0.5 rounded-[6px] m-brand-gradient text-white text-[10px] font-black tabular-nums">
+                        R{round.roundNumber}
+                      </span>
+                      {round.createdAt && (
+                        <span className="text-[11px] font-semibold text-ink-secondary tabular-nums">
+                          {formatTime(round.createdAt)}
+                        </span>
+                      )}
+                      {round.addedByName && (
+                        <span className="inline-flex items-center gap-0.5 text-[11px] text-ink-muted">
+                          <PersonIcon className="w-3 h-3" />
+                          {round.addedByName}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xs font-black text-ink tabular-nums">
+                      {formatMoney(round.activeSubtotal)}
+                    </span>
+                  </header>
+                  {round.roundNote && (
+                    <p className="px-3 py-1.5 text-[11px] italic font-semibold text-ink-secondary bg-surface border-b border-divider">
+                      Nota: {round.roundNote}
                     </p>
                   )}
-                </div>
-                <div className="flex flex-col items-end gap-0.5 shrink-0">
-                  {item.menuItem?.price && (
-                    <span className="font-extrabold text-ink tabular-nums">
-                      {formatMoney(Number(item.menuItem.price) * Number(item.quantity ?? 0))}
-                    </span>
-                  )}
-                  <span className="text-xs font-bold text-ink-muted tabular-nums">
-                    x{item.quantity}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
+                  <div className="divide-y divide-divider bg-surface">
+                    {round.items.map((item) => {
+                      const isCanceled = item.itemStatus?.paramStatus === "CANCELED";
+                      return (
+                        <div
+                          key={item.id}
+                          className={`px-3 py-2.5 flex items-center gap-2.5 ${
+                            isCanceled ? "opacity-55" : ""
+                          }`}
+                        >
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p
+                                className={`text-sm font-semibold leading-snug ${
+                                  isCanceled ? "line-through text-ink-muted" : "text-ink"
+                                }`}
+                              >
+                                {item.menuItem?.product?.name}
+                              </p>
+                              {isCanceled && (
+                                <span className="px-1.5 py-0.5 rounded-[5px] bg-err/15 text-err text-[10px] font-extrabold uppercase">
+                                  Anulado
+                                </span>
+                              )}
+                            </div>
+                            {item.notes && (
+                              <p className="text-[11px] text-ink-secondary mt-0.5 flex items-center gap-1">
+                                <NotesIcon className="w-3 h-3 shrink-0" />
+                                <span>{item.notes}</span>
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex flex-col items-end shrink-0">
+                            <span
+                              className={`text-sm font-extrabold tabular-nums ${
+                                isCanceled ? "line-through text-ink-muted" : "text-ink"
+                              }`}
+                            >
+                              {isCanceled
+                                ? formatMoney(0)
+                                : formatMoney(
+                                    Number(item.menuItem?.price ?? 0) *
+                                      Number(item.quantity ?? 0)
+                                  )}
+                            </span>
+                            <span
+                              className={`text-[11px] font-bold tabular-nums ${
+                                isCanceled ? "line-through text-ink-muted" : "text-ink-muted"
+                              }`}
+                            >
+                              x{item.quantity}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
 
           {order.metadataOrder?.[0]?.notesOrder && (
             <p className="text-xs text-ink-secondary mt-3 bg-surface-subtle rounded-[10px] px-3 py-2.5 flex items-start gap-1.5">
@@ -377,7 +666,7 @@ export default function OrderDetailPage({
 
         {order.orderStatus?.paramStatus !== "INVOICED" &&
           order.orderStatus?.paramStatus !== "CANCELED" && (
-            <div className="m-card p-4">
+            <div className="m-card p-4 space-y-2.5">
               <Button
                 full
                 size="lg"
@@ -385,10 +674,37 @@ export default function OrderDetailPage({
                 onClick={() => void openAddItemsSheet()}
               >
                 <AddIcon className="w-5 h-5" />
-                {capabilities.kitchenKdsEnabled
-                  ? "Agregar productos"
-                  : "Agregar ronda / productos"}
+                {capabilities.defaultOrderView === "ROUNDS"
+                  ? `Agregar ronda (R${nextRoundNumber})`
+                  : "Agregar productos / ronda"}
               </Button>
+              <div className="grid grid-cols-2 gap-2">
+                {lastActiveRoundItems.length > 0 && (
+                  <Button
+                    full
+                    size="md"
+                    variant="secondary"
+                    onClick={() => {
+                      setRepeatNote("");
+                      setRepeatSheetOpen(true);
+                    }}
+                  >
+                    <RefreshIcon className="w-4 h-4" />
+                    Repetir última
+                  </Button>
+                )}
+                <Button
+                  full
+                  size="md"
+                  variant="secondary"
+                  disabled={offline}
+                  onClick={() => setPreBillSheetOpen(true)}
+                  className={lastActiveRoundItems.length === 0 ? "col-span-2" : ""}
+                >
+                  <ReceiptIcon className="w-4 h-4" />
+                  Precuenta
+                </Button>
+              </div>
             </div>
           )}
 
@@ -490,6 +806,17 @@ export default function OrderDetailPage({
                 })
               )}
             </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-ink-secondary mb-1">
+                Nota de la ronda (opcional)
+              </label>
+              <Input
+                value={addRoundNote}
+                onChange={(e) => setAddRoundNote(e.target.value)}
+                placeholder="Ej. Para mesa 4, Pidió Juan..."
+                maxLength={150}
+              />
+            </div>
             <div className="flex gap-2.5 pt-2">
               <Button
                 full
@@ -507,10 +834,88 @@ export default function OrderDetailPage({
                 {addingItems ? (
                   <Spinner onDark />
                 ) : (
-                  `Agregar (${totalAddCount})`
+                  `Confirmar R${nextRoundNumber} (${totalAddCount})`
                 )}
               </Button>
             </div>
+          </div>
+        </Sheet>
+      )}
+
+      {repeatSheetOpen && (
+        <Sheet open keyboardAware onClose={() => setRepeatSheetOpen(false)}>
+          <div className="space-y-3">
+            <p className="text-lg font-extrabold text-ink">
+              Repetir última ronda como R{nextRoundNumber}
+            </p>
+            <ul className="rounded-[10px] border border-divider bg-surface-subtle/50 divide-y divide-divider max-h-48 overflow-y-auto">
+              {lastActiveRoundItems.map((it, idx) => (
+                <li
+                  key={`${it.menuItemId}-${idx}`}
+                  className="px-3 py-2 flex items-center justify-between text-sm"
+                >
+                  <span className="font-semibold text-ink truncate">{it.name}</span>
+                  <span className="font-black text-brand tabular-nums shrink-0">
+                    {it.quantity}x
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <Input
+              value={repeatNote}
+              onChange={(e) => setRepeatNote(e.target.value)}
+              placeholder="Nota de la ronda (opcional)"
+              maxLength={150}
+            />
+            <div className="flex gap-2.5 pt-1">
+              <Button full variant="secondary" onClick={() => setRepeatSheetOpen(false)}>
+                Cancelar
+              </Button>
+              <Button
+                full
+                variant="primary"
+                disabled={addingItems}
+                onClick={() => void handleRepeatLastRound()}
+              >
+                {addingItems ? <Spinner onDark /> : `Confirmar R${nextRoundNumber}`}
+              </Button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+
+      {preBillSheetOpen && (
+        <Sheet open onClose={() => setPreBillSheetOpen(false)}>
+          <div className="space-y-3">
+            <p className="text-lg font-extrabold text-ink">Imprimir precuenta</p>
+            <p className="text-xs text-ink-secondary">
+              Se enviará a la impresora de factura de la Caja Principal.
+            </p>
+            <button
+              type="button"
+              disabled={printingPreBill}
+              onClick={() => void handlePrintPreBill("summary")}
+              className="w-full text-left p-3.5 rounded-[12px] border border-divider bg-surface-subtle hover:border-brand transition-colors"
+            >
+              <p className="text-sm font-extrabold text-ink">Precuenta resumida</p>
+              <p className="text-xs text-ink-muted">
+                Productos agrupados (ahorra papel).
+              </p>
+            </button>
+            <button
+              type="button"
+              disabled={printingPreBill}
+              onClick={() => void handlePrintPreBill("rounds")}
+              className="w-full text-left p-3.5 rounded-[12px] border border-divider bg-surface-subtle hover:border-brand transition-colors"
+            >
+              <p className="text-sm font-extrabold text-ink">Precuenta por rondas</p>
+              <p className="text-xs text-ink-muted">
+                Detalle R1, R2... con hora, mesero y nota.
+              </p>
+            </button>
+            <Button full variant="secondary" onClick={() => setPreBillSheetOpen(false)}>
+              Cerrar
+            </Button>
           </div>
         </Sheet>
       )}
