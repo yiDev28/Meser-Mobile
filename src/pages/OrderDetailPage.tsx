@@ -436,7 +436,10 @@ export default function OrderDetailPage({
             <p className="text-2xl font-black text-ink tabular-nums leading-none">
               Orden #{order.localNumber}
             </p>
-            <StatusChip status={order.orderStatus} />
+            <StatusChip
+              status={order.orderStatus}
+              kitchenKdsEnabled={capabilities.kitchenKdsEnabled}
+            />
           </div>
 
           <div className="mt-3.5 pt-3 border-t border-dashed border-divider space-y-2">
@@ -684,6 +687,32 @@ export default function OrderDetailPage({
             </div>
           )}
 
+        {!capabilities.kitchenKdsEnabled &&
+          order.orderStatus?.paramStatus === "PENDING" && (
+          <div className="m-card p-4">
+            <p className="font-extrabold text-ink">Pedido pendiente por despachar</p>
+            <p className="text-xs text-ink-secondary mt-0.5 mb-3.5">
+              Confirma cuando los productos ya fueron entregados al cliente.
+            </p>
+            <Button
+              full
+              size="lg"
+              variant="primary"
+              disabled={advancing || offline}
+              onClick={() => setShowConfirm(true)}
+            >
+              {advancing ? (
+                <Spinner onDark />
+              ) : (
+                <>
+                  <CheckCircleIcon className="w-5 h-5" />
+                  Marcar como despachado
+                </>
+              )}
+            </Button>
+          </div>
+        )}
+
         {capabilities.kitchenKdsEnabled &&
           order.orderStatus?.paramStatus === "READY" && (
           <div className="m-card p-4">
@@ -854,9 +883,17 @@ export default function OrderDetailPage({
 
       {showConfirm && (
         <Sheet open onClose={() => setShowConfirm(false)}>
-          <p className="text-lg font-extrabold text-ink mb-2">¿Marcar como entregada?</p>
+          <p className="text-lg font-extrabold text-ink mb-2">
+            {capabilities.kitchenKdsEnabled
+              ? "¿Marcar como entregada?"
+              : "¿Marcar como despachado?"}
+          </p>
           <p className="text-sm text-ink-secondary mb-6">
-            La orden <span className="font-bold text-ink tabular-nums">#{order?.localNumber}</span> pasará al siguiente estado.
+            La orden <span className="font-bold text-ink tabular-nums">#{order?.localNumber}</span> pasará al estado{" "}
+            <strong className="text-ink">
+              {capabilities.kitchenKdsEnabled ? "Entregada" : "Abierta"}
+            </strong>
+            .
           </p>
           <div className="flex gap-3">
             <Button full variant="secondary" onClick={() => setShowConfirm(false)}>
@@ -868,7 +905,13 @@ export default function OrderDetailPage({
               disabled={advancing}
               onClick={() => void handleAdvance()}
             >
-              {advancing ? <Spinner onDark /> : "Sí, entregar"}
+              {advancing ? (
+                <Spinner onDark />
+              ) : capabilities.kitchenKdsEnabled ? (
+                "Sí, entregar"
+              ) : (
+                "Sí, despachar"
+              )}
             </Button>
           </div>
         </Sheet>

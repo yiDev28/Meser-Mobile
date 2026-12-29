@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-import type { OrderDTO, OrderTypeDTO, TableDTO } from "../lib/types";
+import {
+  resolveMobileCapabilities,
+  type OrderDTO,
+  type OrderTypeDTO,
+  type TableDTO,
+} from "../lib/types";
 import type { PendingOrder } from "../lib/cache";
 import { getCachedCatalog, saveCachedTables } from "../lib/cache";
 import { Button, EmptyState, Spinner, orderTypeColor } from "../components/ui";
@@ -31,7 +36,8 @@ export default function HomePage({
   active?: boolean;
   resetFilterNonce?: number;
 }) {
-  const { navigate, api } = useAuth();
+  const { navigate, api, connection } = useAuth();
+  const capabilities = useMemo(() => resolveMobileCapabilities(connection), [connection]);
   const { resolvedTheme } = useTheme();
   const [types, setTypes] = useState<OrderTypeDTO[]>([]);
   const [typeFilter, setTypeFilter] = useState<number | null>(null);
@@ -79,21 +85,39 @@ export default function HomePage({
   }, [api, catalogSignal?.nonce]);
 
   const visibleTypes = useMemo(() => {
+    const bType = String(connection?.businessType ?? "").toUpperCase();
+    const isBarLike = bType === "BAR" || bType === "GASTROBAR";
+    const allowedTypes = types.filter((t) => {
+      if (t.paramType === "DELIVERY") return capabilities.deliveryEnabled;
+      if (t.paramType === "CARRY") return capabilities.carryEnabled;
+      if (t.paramType === "ONSITE") return capabilities.tablesEnabled;
+      if (t.paramType === "COUNTER") return capabilities.counterOrderTypeEnabled;
+      return true;
+    });
     const seen = new Map<string, { id: number | null; name: string; paramType: string; colorLabel?: string }>();
-    for (const t of types) {
-      seen.set(t.paramType, { id: t.id, name: t.name, paramType: t.paramType, colorLabel: t.colorLabel });
+    for (const t of allowedTypes) {
+      const displayName =
+        t.paramType === "COUNTER" && isBarLike ? "Mostrador / Barra" : t.name;
+      seen.set(t.paramType, {
+        id: t.id,
+        name: displayName,
+        paramType: t.paramType,
+        colorLabel: t.colorLabel,
+      });
     }
     for (const o of orders) {
       if (!o.type || seen.has(o.type.paramType)) continue;
+      const displayName =
+        o.type.paramType === "COUNTER" && isBarLike ? "Mostrador / Barra" : o.type.name;
       seen.set(o.type.paramType, {
         id: o.type.id,
-        name: o.type.name,
+        name: displayName,
         paramType: o.type.paramType,
         colorLabel: o.type.colorLabel,
       });
     }
     return [...seen.values()];
-  }, [types, orders]);
+  }, [types, orders, capabilities, connection?.businessType]);
 
   const counts = useMemo(() => {
     const map = new Map<string, number>();
@@ -175,8 +199,14 @@ export default function HomePage({
           />
         )}
 
-        {visibleTypes.length > 0 && (
-          <section className="grid grid-cols-3 gap-2 pt-0.5">
+        {visibleTypes.length > 1 && (
+          <section
+            className={`grid gap-2 pt-0.5 ${
+              visibleTypes.length === 2 || visibleTypes.length >= 4
+                ? "grid-cols-2"
+                : "grid-cols-3"
+            }`}
+          >
             {visibleTypes.map((vt) => {
               const count = counts.get(vt.paramType) ?? 0;
               const typeColor = orderTypeColor(

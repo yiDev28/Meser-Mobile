@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { OrderDTO, TableDTO } from "../lib/types";
+import {
+  getMobileOrderStatusLabel,
+  resolveMobileCapabilities,
+  type OrderDTO,
+  type TableDTO,
+} from "../lib/types";
 import type { PendingOrder } from "../lib/cache";
 import { TABLE_OCCUPIED_CODE } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 import { useTheme, type ThemeMode } from "../context/ThemeContext";
 import {
   AddIcon,
@@ -777,11 +783,18 @@ const STATE_STYLE: Record<string, StatusStyle> = {
 
 export function StatusChip({
   status,
+  kitchenKdsEnabled = true,
 }: {
   status?: { paramStatus?: string; name?: string } | null;
+  kitchenKdsEnabled?: boolean;
 }) {
   if (!status) return null;
   const st = STATE_STYLE[status.paramStatus ?? ""] ?? STATE_STYLE.INVOICED;
+  const label = getMobileOrderStatusLabel(
+    status.paramStatus,
+    status.name ?? "",
+    kitchenKdsEnabled
+  );
 
   if (st.kind === "solid") {
     return (
@@ -789,7 +802,7 @@ export function StatusChip({
         className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap ${st.classes}`}
       >
         <OrderStatusIcon status={status.paramStatus ?? ""} className="w-3.5 h-3.5 shrink-0" />
-        {status.name}
+        {label}
       </span>
     );
   }
@@ -799,7 +812,7 @@ export function StatusChip({
       className={`inline-flex items-center gap-1.5 rounded-[8px] px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${st.classes}`}
     >
       <span className={`w-2 h-2 rounded-full shrink-0 ${st.dotColor ?? "bg-ink-muted"}`} />
-      {status.name}
+      {label}
     </span>
   );
 }
@@ -839,6 +852,8 @@ const STATUS_TEXT_COLOR: Record<string, string> = {
 };
 
 export function OrderCard({ order, onClick }: { order: OrderDTO; onClick: () => void }) {
+  const { connection } = useAuth();
+  const capabilities = resolveMobileCapabilities(connection);
   const { resolvedTheme } = useTheme();
   const typeColor = orderTypeColor(
     order.type?.paramType,
@@ -939,7 +954,13 @@ export function OrderCard({ order, onClick }: { order: OrderDTO; onClick: () => 
           {order.orderStatus ? (
             <span className={`inline-flex items-center gap-1.5 font-bold ${statusColorClass}`}>
               <OrderStatusIcon status={statusParam} className="w-3.5 h-3.5 shrink-0" />
-              <span>{order.orderStatus.name}</span>
+              <span>
+                {getMobileOrderStatusLabel(
+                  statusParam,
+                  order.orderStatus.name,
+                  capabilities.kitchenKdsEnabled
+                )}
+              </span>
             </span>
           ) : (
             <span className="text-ink-muted font-medium">Sin estado</span>

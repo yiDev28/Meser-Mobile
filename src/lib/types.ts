@@ -46,6 +46,18 @@ export function resolveMobileCapabilities(
   };
 }
 
+export function getMobileOrderStatusLabel(
+  paramStatus: string | undefined,
+  fallbackName: string,
+  kitchenKdsEnabled: boolean
+): string {
+  if (kitchenKdsEnabled) return fallbackName;
+  const status = String(paramStatus ?? "").toUpperCase();
+  if (status === "DELIVERED") return "Abierta";
+  if (status === "PENDING") return "Por despachar";
+  return fallbackName;
+}
+
 export interface ConnectionInfo {
   version: number;
   host: string;
