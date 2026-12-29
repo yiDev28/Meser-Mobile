@@ -66,29 +66,41 @@ export default function OrderDetailPage({
   const [viewMode, setViewMode] = useState<"rounds" | "summary">(() =>
     capabilities.defaultOrderView === "ROUNDS" ? "rounds" : "summary"
   );
-  const [repeatSheetOpen, setRepeatSheetOpen] = useState(false);
-  const [repeatNote, setRepeatNote] = useState("");
+  const [addSheetTitle, setAddSheetTitle] = useState("Agregar productos");
   const [preBillSheetOpen, setPreBillSheetOpen] = useState(false);
   const [printingPreBill, setPrintingPreBill] = useState(false);
 
-  const openAddItemsSheet = useCallback(async () => {
-    setAddSearch("");
-    setAddRoundNote("");
-    setAddCart(new Map());
-    setAddSheetOpen(true);
-    try {
-      const cached = await getCachedCatalog();
-      if (cached.menu?.menuItems?.length) {
-        setMenuItems(cached.menu.menuItems);
+  const openAddItemsSheet = useCallback(
+    async (
+      prefill?: Array<{ menuItemId: number; quantity: number }>,
+      sheetTitle = "Agregar productos"
+    ) => {
+      setAddSearch("");
+      setAddRoundNote("");
+      setAddSheetTitle(sheetTitle);
+      const nextCart = new Map<number, number>();
+      if (prefill && prefill.length > 0) {
+        prefill.forEach((it) => {
+          nextCart.set(it.menuItemId, (nextCart.get(it.menuItemId) ?? 0) + it.quantity);
+        });
       }
-      if (api) {
-        const fresh = await api.getMenu();
-        setMenuItems(fresh.menuItems ?? []);
+      setAddCart(nextCart);
+      setAddSheetOpen(true);
+      try {
+        const cached = await getCachedCatalog();
+        if (cached.menu?.menuItems?.length) {
+          setMenuItems(cached.menu.menuItems);
+        }
+        if (api) {
+          const fresh = await api.getMenu();
+          setMenuItems(fresh.menuItems ?? []);
+        }
+      } catch {
+        // Usar caché local si no hay red
       }
-    } catch {
-      // Usar caché local si no hay red
-    }
-  }, [api]);
+    },
+    [api]
+  );
 
   const filteredAddItems = useMemo(() => {
     const q = addSearch.trim().toLowerCase();
@@ -137,7 +149,7 @@ export default function OrderDetailPage({
       await refreshOrders();
       notify({
         type: "success",
-        message: "Ronda agregada a la cuenta",
+        message: "Productos agregados a la cuenta",
       });
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
@@ -147,40 +159,6 @@ export default function OrderDetailPage({
       notify({
         type: "error",
         message: e instanceof ApiError ? e.message : "No se pudieron agregar productos.",
-      });
-    } finally {
-      setAddingItems(false);
-    }
-  };
-
-  const handleRepeatLastRound = async () => {
-    if (!api || !session || addingItems || lastActiveRoundItems.length === 0) return;
-    setAddingItems(true);
-    try {
-      const items = lastActiveRoundItems.map((it) => ({
-        menuItemId: it.menuItemId,
-        quantity: it.quantity,
-        notes: it.notes,
-      }));
-      const updated = await api.addItemsToOrder(
-        orderId,
-        items,
-        session.userId,
-        repeatNote.trim() || undefined
-      );
-      setOrder(updated);
-      setRepeatSheetOpen(false);
-      setRepeatNote("");
-      await refreshOrders();
-      notify({ type: "success", message: "Última ronda repetida correctamente" });
-    } catch (e) {
-      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
-        handleAuthError(e);
-        return;
-      }
-      notify({
-        type: "error",
-        message: e instanceof ApiError ? e.message : "No se pudo repetir la ronda.",
       });
     } finally {
       setAddingItems(false);
@@ -197,7 +175,7 @@ export default function OrderDetailPage({
         type: "success",
         message:
           mode === "rounds"
-            ? "Precuenta por rondas enviada a caja"
+            ? "Precuenta detallada enviada a caja"
             : "Precuenta enviada a caja",
       });
     } catch (e) {
@@ -306,11 +284,6 @@ export default function OrderDetailPage({
     }
     return [];
   }, [roundGroups]);
-
-  const nextRoundNumber =
-    roundGroups.length > 0
-      ? Math.max(...roundGroups.map((r) => r.roundNumber)) + 1
-      : 1;
 
   const loadOrder = useCallback(
     async (silent = false) => {
@@ -510,7 +483,7 @@ export default function OrderDetailPage({
                 }`}
               >
                 <ClockIcon className="w-3.5 h-3.5" />
-                <span>Rondas ({roundGroups.length})</span>
+                <span>Por pedidos ({roundGroups.length})</span>
               </button>
               <button
                 type="button"
@@ -560,7 +533,7 @@ export default function OrderDetailPage({
                   <header className="px-3 py-2 bg-surface-subtle border-b border-divider flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                       <span className="px-1.5 py-0.5 rounded-[6px] m-brand-gradient text-white text-[10px] font-black tabular-nums">
-                        R{round.roundNumber}
+                        Pedido #{round.roundNumber}
                       </span>
                       {round.createdAt && (
                         <span className="text-[11px] font-semibold text-ink-secondary tabular-nums">
@@ -674,9 +647,7 @@ export default function OrderDetailPage({
                 onClick={() => void openAddItemsSheet()}
               >
                 <AddIcon className="w-5 h-5" />
-                {capabilities.defaultOrderView === "ROUNDS"
-                  ? `Agregar ronda (R${nextRoundNumber})`
-                  : "Agregar productos / ronda"}
+                Agregar productos
               </Button>
               <div className="grid grid-cols-2 gap-2">
                 {lastActiveRoundItems.length > 0 && (
@@ -684,13 +655,18 @@ export default function OrderDetailPage({
                     full
                     size="md"
                     variant="secondary"
-                    onClick={() => {
-                      setRepeatNote("");
-                      setRepeatSheetOpen(true);
-                    }}
+                    onClick={() =>
+                      void openAddItemsSheet(
+                        lastActiveRoundItems.map((it) => ({
+                          menuItemId: it.menuItemId,
+                          quantity: it.quantity,
+                        })),
+                        "Repetir último pedido"
+                      )
+                    }
                   >
                     <RefreshIcon className="w-4 h-4" />
-                    Repetir última
+                    Repetir último pedido
                   </Button>
                 )}
                 <Button
@@ -744,9 +720,7 @@ export default function OrderDetailPage({
         <Sheet open keyboardAware onClose={() => setAddSheetOpen(false)}>
           <div className="space-y-3">
             <p className="text-lg font-extrabold text-ink">
-              {capabilities.kitchenKdsEnabled
-                ? "Agregar productos"
-                : "Agregar ronda"}
+              {addSheetTitle}
             </p>
             <div className="relative">
               <SearchIcon className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -808,7 +782,7 @@ export default function OrderDetailPage({
             </div>
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-ink-secondary mb-1">
-                Nota de la ronda (opcional)
+                Nota del pedido (opcional)
               </label>
               <Input
                 value={addRoundNote}
@@ -834,50 +808,8 @@ export default function OrderDetailPage({
                 {addingItems ? (
                   <Spinner onDark />
                 ) : (
-                  `Confirmar R${nextRoundNumber} (${totalAddCount})`
+                  `Confirmar (${totalAddCount})`
                 )}
-              </Button>
-            </div>
-          </div>
-        </Sheet>
-      )}
-
-      {repeatSheetOpen && (
-        <Sheet open keyboardAware onClose={() => setRepeatSheetOpen(false)}>
-          <div className="space-y-3">
-            <p className="text-lg font-extrabold text-ink">
-              Repetir última ronda como R{nextRoundNumber}
-            </p>
-            <ul className="rounded-[10px] border border-divider bg-surface-subtle/50 divide-y divide-divider max-h-48 overflow-y-auto">
-              {lastActiveRoundItems.map((it, idx) => (
-                <li
-                  key={`${it.menuItemId}-${idx}`}
-                  className="px-3 py-2 flex items-center justify-between text-sm"
-                >
-                  <span className="font-semibold text-ink truncate">{it.name}</span>
-                  <span className="font-black text-brand tabular-nums shrink-0">
-                    {it.quantity}x
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <Input
-              value={repeatNote}
-              onChange={(e) => setRepeatNote(e.target.value)}
-              placeholder="Nota de la ronda (opcional)"
-              maxLength={150}
-            />
-            <div className="flex gap-2.5 pt-1">
-              <Button full variant="secondary" onClick={() => setRepeatSheetOpen(false)}>
-                Cancelar
-              </Button>
-              <Button
-                full
-                variant="primary"
-                disabled={addingItems}
-                onClick={() => void handleRepeatLastRound()}
-              >
-                {addingItems ? <Spinner onDark /> : `Confirmar R${nextRoundNumber}`}
               </Button>
             </div>
           </div>
@@ -908,9 +840,9 @@ export default function OrderDetailPage({
               onClick={() => void handlePrintPreBill("rounds")}
               className="w-full text-left p-3.5 rounded-[12px] border border-divider bg-surface-subtle hover:border-brand transition-colors"
             >
-              <p className="text-sm font-extrabold text-ink">Precuenta por rondas</p>
+              <p className="text-sm font-extrabold text-ink">Precuenta detallada</p>
               <p className="text-xs text-ink-muted">
-                Detalle R1, R2... con hora, mesero y nota.
+                Por pedidos, con hora, mesero y nota.
               </p>
             </button>
             <Button full variant="secondary" onClick={() => setPreBillSheetOpen(false)}>

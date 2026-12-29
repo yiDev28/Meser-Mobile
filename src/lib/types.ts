@@ -13,6 +13,7 @@ export interface MobileBusinessCapabilities {
   barDispatchTicketEnabled: boolean;
   deliveryEnabled: boolean;
   carryEnabled: boolean;
+  counterOrderTypeEnabled: boolean;
   defaultOrderView: "SUMMARY" | "ROUNDS";
   inventoryEnabled: boolean;
 }
@@ -24,6 +25,7 @@ export const DEFAULT_MOBILE_CAPABILITIES: MobileBusinessCapabilities = {
   barDispatchTicketEnabled: false,
   deliveryEnabled: true,
   carryEnabled: true,
+  counterOrderTypeEnabled: false,
   defaultOrderView: "SUMMARY",
   inventoryEnabled: true,
 };
@@ -267,6 +269,7 @@ export const ORDER_CONST = {
   ONSITE: "ONSITE",
   DELIVERY: "DELIVERY",
   CARRY: "CARRY",
+  COUNTER: "COUNTER",
   PENDING: "PENDING",
   PREPARATION: "PREPARATION",
   READY: "READY",

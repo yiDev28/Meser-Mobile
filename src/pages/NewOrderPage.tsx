@@ -256,6 +256,7 @@ export default function NewOrderPage({
           if (t.paramType === ORDER_CONST.DELIVERY) return capabilities.deliveryEnabled;
           if (t.paramType === ORDER_CONST.CARRY) return capabilities.carryEnabled;
           if (t.paramType === ORDER_CONST.ONSITE) return capabilities.tablesEnabled;
+          if (t.paramType === ORDER_CONST.COUNTER) return capabilities.counterOrderTypeEnabled;
           return true;
         });
         const nextTypes = filteredTypes.length > 0 ? filteredTypes : types;
@@ -386,7 +387,8 @@ export default function NewOrderPage({
       step === 1 &&
       changedType &&
       (changedType.paramType === ORDER_CONST.DELIVERY ||
-        changedType.paramType === ORDER_CONST.CARRY)
+        changedType.paramType === ORDER_CONST.CARRY ||
+        changedType.paramType === ORDER_CONST.COUNTER)
     ) {
       setTimeout(() => nameInputRef.current?.focus(), 100);
     }
@@ -773,9 +775,12 @@ export default function NewOrderPage({
         setError("Ingresa un teléfono válido (mínimo 7 dígitos).");
         return false;
       }
-    } else if (t.paramType === ORDER_CONST.CARRY) {
+    } else if (
+      t.paramType === ORDER_CONST.CARRY ||
+      t.paramType === ORDER_CONST.COUNTER
+    ) {
       if (!delivery.name.trim()) {
-        setError("Ingresa el nombre del cliente.");
+        setError("Ingresa el nombre o referencia del cliente.");
         return false;
       }
     }
@@ -1232,6 +1237,22 @@ export default function NewOrderPage({
                   resolvedTheme === "dark",
                   t.colorLabel
                 );
+                const bType = String(connection?.businessType ?? "").toUpperCase();
+                const isBarLike = bType === "BAR" || bType === "GASTROBAR";
+                const displayName =
+                  t.paramType === ORDER_CONST.COUNTER && isBarLike
+                    ? "Mostrador / Barra"
+                    : t.name;
+                const displayDesc =
+                  t.paramType === ORDER_CONST.ONSITE
+                    ? isBarLike
+                      ? "Consumo en mesa o zona del establecimiento."
+                      : "Consumo en mesa dentro del establecimiento."
+                    : t.paramType === ORDER_CONST.COUNTER
+                      ? isBarLike
+                        ? "Cuenta abierta en barra o mostrador sin mesa."
+                        : "Cuenta abierta en mostrador sin mesa."
+                      : t.description;
                 return (
                   <button
                     key={t.id}
@@ -1249,9 +1270,9 @@ export default function NewOrderPage({
                         <OrderTypeIcon type={t.paramType} className="w-5 h-5" />
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="font-extrabold text-ink">{t.name}</p>
-                        {t.description && (
-                          <p className="text-xs text-ink-secondary mt-0.5">{t.description}</p>
+                        <p className="font-extrabold text-ink">{displayName}</p>
+                        {displayDesc && (
+                          <p className="text-xs text-ink-secondary mt-0.5">{displayDesc}</p>
                         )}
                       </div>
                       {selected && <CheckCircleIcon className="w-6 h-6 text-brand shrink-0" />}
@@ -1278,10 +1299,20 @@ export default function NewOrderPage({
                 />
               )}
               {(changedType.paramType === ORDER_CONST.DELIVERY ||
-                changedType.paramType === ORDER_CONST.CARRY) && (
+                changedType.paramType === ORDER_CONST.CARRY ||
+                changedType.paramType === ORDER_CONST.COUNTER) && (
                 <div className="m-card p-4 space-y-3.5">
                   <Input
-                    label="Nombre del cliente"
+                    label={
+                      changedType.paramType === ORDER_CONST.COUNTER
+                        ? "Nombre o referencia del cliente"
+                        : "Nombre del cliente"
+                    }
+                    placeholder={
+                      changedType.paramType === ORDER_CONST.COUNTER
+                        ? "Ej. Carlos - Barra, Cliente #1..."
+                        : undefined
+                    }
                     icon={<PersonIcon className="w-5 h-5" />}
                     value={delivery.name}
                     onChange={(e) => setDelivery({ ...delivery, name: e.target.value })}

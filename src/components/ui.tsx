@@ -121,6 +121,7 @@ const ORDER_TYPE_PALETTE: Record<string, { light: string; dark: string }> = {
   ONSITE: { light: "#d95d0b", dark: "#fb923c" },
   CARRY: { light: "#059669", dark: "#34d399" },
   DELIVERY: { light: "#1d4ed8", dark: "#60a5fa" },
+  COUNTER: { light: "#7c3aed", dark: "#a78bfa" },
 };
 
 /**

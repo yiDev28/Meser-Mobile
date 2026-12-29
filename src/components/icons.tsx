@@ -38,6 +38,7 @@ import {
   Send,
   ShoppingBag,
   ShoppingCart,
+  Store,
   Sun,
   Trash2,
   User,
@@ -248,6 +249,7 @@ export const ORDER_TYPE_ICONS: Record<string, IconComponent> = {
   ONSITE: TableIcon,
   DELIVERY: DeliveryIcon,
   CARRY: CarryIcon,
+  COUNTER: Store,
 };
 
 export const ORDER_STATUS_ICONS: Record<string, IconComponent> = {
